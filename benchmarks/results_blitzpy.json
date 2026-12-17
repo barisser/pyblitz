@@ -1,0 +1,708 @@
+{
+  "metadata": {
+    "suite": "blitzpy_pyperf_suite",
+    "timestamp_utc": "2026-12-17T19:40:23.717255+00:00",
+    "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+    "machine": "arm64",
+    "python_version": "3.14.6",
+    "compiler": "Apple clang version 14.0.3 (clang-1403.0.22.14.1)",
+    "kernel_count": 14
+  },
+  "summary": {
+    "total_kernels": 14,
+    "all_verified_count": 14,
+    "total_manual_tests": 78,
+    "total_auto_fuzz_tests": 121,
+    "traps_passed": 88,
+    "traps_total": 88,
+    "geomean_speedup_best_boxed": 53.083,
+    "geomean_speedup_tier2": 31.833,
+    "geomean_speedup_tier3": 33.267,
+    "geomean_speedup_zerocopy": 91.631,
+    "max_speedup_boxed": 66093.24,
+    "max_speedup_zerocopy": 299.38
+  },
+  "kernels": [
+    {
+      "name": "nbody_energy",
+      "category": "PyPerformance",
+      "description": "O(N^2) N-body gravitational potential energy with inlined inv_dist helper",
+      "compile_decision": "compile",
+      "gate_policy": "elided_high_confidence",
+      "static_confidence": 0.96,
+      "recommended_max_tier": 3,
+      "active_tiers": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "disabled_tiers": {},
+      "compile_time_ms": 258.09,
+      "verification": {
+        "all_passed": true,
+        "manual_cases_total": 5,
+        "manual_cases_passed": 5,
+        "trap_cases_total": 6,
+        "trap_cases_passed": 6,
+        "auto_fuzz_cases_total": 9,
+        "auto_fuzz_cases_passed": 9
+      },
+      "timings_ms": {
+        "tier0_cpython": 13.047708,
+        "tier1_conservative": 14.779017,
+        "tier2_gated": 0.2278,
+        "tier3_elided": 0.048225,
+        "tier3_zerocopy": 0.045608
+      },
+      "speedups_vs_cpython": {
+        "tier1": 0.88,
+        "tier2": 57.28,
+        "tier3": 270.56,
+        "best_boxed": 270.56,
+        "zerocopy": 286.08
+      },
+      "bench_iters": 5,
+      "tier_hits_bench": {
+        "tier3_hits": 1,
+        "tier2_hits": 0,
+        "tier1_hits": 0,
+        "tier0_hits": 0,
+        "parallel_hits": 0,
+        "zerocopy_hits": 16
+      }
+    },
+    {
+      "name": "spectral_norm_eval_A",
+      "category": "PyPerformance",
+      "description": "PyPerformance spectral_norm matrix element A(i, j)",
+      "compile_decision": "compile",
+      "gate_policy": "gated_speculative",
+      "static_confidence": 0.84,
+      "recommended_max_tier": 2,
+      "active_tiers": [
+        0,
+        1,
+        2
+      ],
+      "disabled_tiers": {},
+      "compile_time_ms": 129.3,
+      "verification": {
+        "all_passed": true,
+        "manual_cases_total": 7,
+        "manual_cases_passed": 7,
+        "trap_cases_total": 8,
+        "trap_cases_passed": 8,
+        "auto_fuzz_cases_total": 8,
+        "auto_fuzz_cases_passed": 8
+      },
+      "timings_ms": {
+        "tier0_cpython": 0.000117,
+        "tier1_conservative": 0.00021,
+        "tier2_gated": 9.2e-05,
+        "tier3_elided": null,
+        "tier3_zerocopy": null
+      },
+      "speedups_vs_cpython": {
+        "tier1": 0.56,
+        "tier2": 1.27,
+        "tier3": null,
+        "best_boxed": 1.27,
+        "zerocopy": null
+      },
+      "bench_iters": 50000,
+      "tier_hits_bench": {
+        "tier3_hits": 0,
+        "tier2_hits": 1,
+        "tier1_hits": 0,
+        "tier0_hits": 0,
+        "parallel_hits": 0,
+        "zerocopy_hits": 0
+      }
+    },
+    {
+      "name": "spectral_norm_AtAv_norm",
+      "category": "PyPerformance",
+      "description": "PyPerformance spectral_norm A^T * A * v norm with inlined eval_A helper",
+      "compile_decision": "compile",
+      "gate_policy": "elided_high_confidence",
+      "static_confidence": 0.96,
+      "recommended_max_tier": 3,
+      "active_tiers": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "disabled_tiers": {},
+      "compile_time_ms": 241.58,
+      "verification": {
+        "all_passed": true,
+        "manual_cases_total": 6,
+        "manual_cases_passed": 6,
+        "trap_cases_total": 6,
+        "trap_cases_passed": 6,
+        "auto_fuzz_cases_total": 9,
+        "auto_fuzz_cases_passed": 9
+      },
+      "timings_ms": {
+        "tier0_cpython": 10.448417,
+        "tier1_conservative": 12.918317,
+        "tier2_gated": 0.087258,
+        "tier3_elided": 0.039642,
+        "tier3_zerocopy": 0.039558
+      },
+      "speedups_vs_cpython": {
+        "tier1": 0.81,
+        "tier2": 119.74,
+        "tier3": 263.57,
+        "best_boxed": 263.57,
+        "zerocopy": 264.13
+      },
+      "bench_iters": 5,
+      "tier_hits_bench": {
+        "tier3_hits": 1,
+        "tier2_hits": 0,
+        "tier1_hits": 0,
+        "tier0_hits": 0,
+        "parallel_hits": 0,
+        "zerocopy_hits": 16
+      }
+    },
+    {
+      "name": "mandelbrot_count",
+      "category": "PyPerformance",
+      "description": "Mandelbrot set escape-time count with tuple-unpacking complex iteration",
+      "compile_decision": "compile",
+      "gate_policy": "gated_speculative",
+      "static_confidence": 0.74,
+      "recommended_max_tier": 2,
+      "active_tiers": [
+        0,
+        1,
+        2
+      ],
+      "disabled_tiers": {},
+      "compile_time_ms": 183.29,
+      "verification": {
+        "all_passed": true,
+        "manual_cases_total": 4,
+        "manual_cases_passed": 4,
+        "trap_cases_total": 6,
+        "trap_cases_passed": 6,
+        "auto_fuzz_cases_total": 9,
+        "auto_fuzz_cases_passed": 9
+      },
+      "timings_ms": {
+        "tier0_cpython": 10.233917,
+        "tier1_conservative": 17.013617,
+        "tier2_gated": 0.228967,
+        "tier3_elided": null,
+        "tier3_zerocopy": null
+      },
+      "speedups_vs_cpython": {
+        "tier1": 0.6,
+        "tier2": 44.7,
+        "tier3": null,
+        "best_boxed": 44.7,
+        "zerocopy": null
+      },
+      "bench_iters": 5,
+      "tier_hits_bench": {
+        "tier3_hits": 0,
+        "tier2_hits": 1,
+        "tier1_hits": 0,
+        "tier0_hits": 0,
+        "parallel_hits": 0,
+        "zerocopy_hits": 0
+      }
+    },
+    {
+      "name": "monte_carlo_pi_lcg",
+      "category": "Scientific / Numeric",
+      "description": "Monte Carlo Pi estimation using LCG integer recurrence (overflow-guarded)",
+      "compile_decision": "compile",
+      "gate_policy": "gated_speculative",
+      "static_confidence": 0.74,
+      "recommended_max_tier": 2,
+      "active_tiers": [
+        0,
+        1,
+        2
+      ],
+      "disabled_tiers": {},
+      "compile_time_ms": 159.58,
+      "verification": {
+        "all_passed": true,
+        "manual_cases_total": 6,
+        "manual_cases_passed": 6,
+        "trap_cases_total": 7,
+        "trap_cases_passed": 7,
+        "auto_fuzz_cases_total": 9,
+        "auto_fuzz_cases_passed": 9
+      },
+      "timings_ms": {
+        "tier0_cpython": 47.286208,
+        "tier1_conservative": 53.8642,
+        "tier2_gated": 0.25725,
+        "tier3_elided": null,
+        "tier3_zerocopy": null
+      },
+      "speedups_vs_cpython": {
+        "tier1": 0.88,
+        "tier2": 183.81,
+        "tier3": null,
+        "best_boxed": 183.81,
+        "zerocopy": null
+      },
+      "bench_iters": 5,
+      "tier_hits_bench": {
+        "tier3_hits": 0,
+        "tier2_hits": 1,
+        "tier1_hits": 0,
+        "tier0_hits": 0,
+        "parallel_hits": 0,
+        "zerocopy_hits": 0
+      }
+    },
+    {
+      "name": "float_bench",
+      "category": "PyPerformance",
+      "description": "PyPerformance bm_float-style sin/cos/sqrt/fabs/exp/log normalization loop",
+      "compile_decision": "compile",
+      "gate_policy": "elided_high_confidence",
+      "static_confidence": 0.92,
+      "recommended_max_tier": 3,
+      "active_tiers": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "disabled_tiers": {},
+      "compile_time_ms": 230.49,
+      "verification": {
+        "all_passed": true,
+        "manual_cases_total": 4,
+        "manual_cases_passed": 4,
+        "trap_cases_total": 5,
+        "trap_cases_passed": 5,
+        "auto_fuzz_cases_total": 8,
+        "auto_fuzz_cases_passed": 8
+      },
+      "timings_ms": {
+        "tier0_cpython": 24.60655,
+        "tier1_conservative": 20.933967,
+        "tier2_gated": 1.181133,
+        "tier3_elided": 0.793608,
+        "tier3_zerocopy": null
+      },
+      "speedups_vs_cpython": {
+        "tier1": 1.18,
+        "tier2": 20.83,
+        "tier3": 31.01,
+        "best_boxed": 31.01,
+        "zerocopy": null
+      },
+      "bench_iters": 5,
+      "tier_hits_bench": {
+        "tier3_hits": 1,
+        "tier2_hits": 0,
+        "tier1_hits": 0,
+        "tier0_hits": 0,
+        "parallel_hits": 0,
+        "zerocopy_hits": 0
+      }
+    },
+    {
+      "name": "chaos_logistic",
+      "category": "PyPerformance",
+      "description": "Chaotic logistic map recurrence with loop-carried state and abs()",
+      "compile_decision": "compile",
+      "gate_policy": "elided_high_confidence",
+      "static_confidence": 0.92,
+      "recommended_max_tier": 3,
+      "active_tiers": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "disabled_tiers": {},
+      "compile_time_ms": 157.34,
+      "verification": {
+        "all_passed": true,
+        "manual_cases_total": 6,
+        "manual_cases_passed": 6,
+        "trap_cases_total": 7,
+        "trap_cases_passed": 7,
+        "auto_fuzz_cases_total": 8,
+        "auto_fuzz_cases_passed": 8
+      },
+      "timings_ms": {
+        "tier0_cpython": 14.369983,
+        "tier1_conservative": 16.699717,
+        "tier2_gated": 0.59765,
+        "tier3_elided": 0.598692,
+        "tier3_zerocopy": null
+      },
+      "speedups_vs_cpython": {
+        "tier1": 0.86,
+        "tier2": 24.04,
+        "tier3": 24.0,
+        "best_boxed": 24.04,
+        "zerocopy": null
+      },
+      "bench_iters": 5,
+      "tier_hits_bench": {
+        "tier3_hits": 1,
+        "tier2_hits": 0,
+        "tier1_hits": 0,
+        "tier0_hits": 0,
+        "parallel_hits": 0,
+        "zerocopy_hits": 0
+      }
+    },
+    {
+      "name": "dot_product",
+      "category": "Scientific / Numeric",
+      "description": "Vector dot product over float lists / zero-copy array('d')",
+      "compile_decision": "compile",
+      "gate_policy": "elided_high_confidence",
+      "static_confidence": 0.92,
+      "recommended_max_tier": 3,
+      "active_tiers": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "disabled_tiers": {},
+      "compile_time_ms": 194.68,
+      "verification": {
+        "all_passed": true,
+        "manual_cases_total": 6,
+        "manual_cases_passed": 6,
+        "trap_cases_total": 6,
+        "trap_cases_passed": 6,
+        "auto_fuzz_cases_total": 9,
+        "auto_fuzz_cases_passed": 9
+      },
+      "timings_ms": {
+        "tier0_cpython": 4.011075,
+        "tier1_conservative": 5.671064,
+        "tier2_gated": 0.221961,
+        "tier3_elided": 0.150008,
+        "tier3_zerocopy": 0.022597
+      },
+      "speedups_vs_cpython": {
+        "tier1": 0.71,
+        "tier2": 18.07,
+        "tier3": 26.74,
+        "best_boxed": 26.74,
+        "zerocopy": 177.5
+      },
+      "bench_iters": 15,
+      "tier_hits_bench": {
+        "tier3_hits": 1,
+        "tier2_hits": 0,
+        "tier1_hits": 0,
+        "tier0_hits": 0,
+        "parallel_hits": 0,
+        "zerocopy_hits": 46
+      }
+    },
+    {
+      "name": "particle_kinetic_energy",
+      "category": "Dict-as-Struct",
+      "description": "O(N) dict-record kinetic energy / zero-copy PackedRecords SoA",
+      "compile_decision": "compile",
+      "gate_policy": "elided_high_confidence",
+      "static_confidence": 0.96,
+      "recommended_max_tier": 3,
+      "active_tiers": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "disabled_tiers": {},
+      "compile_time_ms": 243.27,
+      "verification": {
+        "all_passed": true,
+        "manual_cases_total": 5,
+        "manual_cases_passed": 5,
+        "trap_cases_total": 6,
+        "trap_cases_passed": 6,
+        "auto_fuzz_cases_total": 9,
+        "auto_fuzz_cases_passed": 9
+      },
+      "timings_ms": {
+        "tier0_cpython": 6.832433,
+        "tier1_conservative": 16.022117,
+        "tier2_gated": 2.209786,
+        "tier3_elided": 2.283575,
+        "tier3_zerocopy": 0.027028
+      },
+      "speedups_vs_cpython": {
+        "tier1": 0.43,
+        "tier2": 3.09,
+        "tier3": 2.99,
+        "best_boxed": 3.09,
+        "zerocopy": 252.79
+      },
+      "bench_iters": 15,
+      "tier_hits_bench": {
+        "tier3_hits": 1,
+        "tier2_hits": 0,
+        "tier1_hits": 0,
+        "tier0_hits": 0,
+        "parallel_hits": 0,
+        "zerocopy_hits": 46
+      }
+    },
+    {
+      "name": "particle_pairwise_repulsion",
+      "category": "Dict-as-Struct",
+      "description": "O(N^2) pairwise dict-record repulsion / zero-copy PackedRecords SoA",
+      "compile_decision": "compile",
+      "gate_policy": "elided_high_confidence",
+      "static_confidence": 0.96,
+      "recommended_max_tier": 3,
+      "active_tiers": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "disabled_tiers": {},
+      "compile_time_ms": 308.35,
+      "verification": {
+        "all_passed": true,
+        "manual_cases_total": 5,
+        "manual_cases_passed": 5,
+        "trap_cases_total": 6,
+        "trap_cases_passed": 6,
+        "auto_fuzz_cases_total": 9,
+        "auto_fuzz_cases_passed": 9
+      },
+      "timings_ms": {
+        "tier0_cpython": 13.165183,
+        "tier1_conservative": 21.566825,
+        "tier2_gated": 2.453392,
+        "tier3_elided": 0.049992,
+        "tier3_zerocopy": 0.043975
+      },
+      "speedups_vs_cpython": {
+        "tier1": 0.61,
+        "tier2": 5.37,
+        "tier3": 263.35,
+        "best_boxed": 263.35,
+        "zerocopy": 299.38
+      },
+      "bench_iters": 5,
+      "tier_hits_bench": {
+        "tier3_hits": 1,
+        "tier2_hits": 0,
+        "tier1_hits": 0,
+        "tier0_hits": 0,
+        "parallel_hits": 0,
+        "zerocopy_hits": 16
+      }
+    },
+    {
+      "name": "ascii_wordcount",
+      "category": "Text / Sequence",
+      "description": "ASCII whitespace word counter with Unicode fallback deopt",
+      "compile_decision": "compile",
+      "gate_policy": "gated_speculative",
+      "static_confidence": 0.74,
+      "recommended_max_tier": 2,
+      "active_tiers": [
+        0,
+        1,
+        2
+      ],
+      "disabled_tiers": {},
+      "compile_time_ms": 153.26,
+      "verification": {
+        "all_passed": true,
+        "manual_cases_total": 5,
+        "manual_cases_passed": 5,
+        "trap_cases_total": 5,
+        "trap_cases_passed": 5,
+        "auto_fuzz_cases_total": 8,
+        "auto_fuzz_cases_passed": 8
+      },
+      "timings_ms": {
+        "tier0_cpython": 9.162979,
+        "tier1_conservative": 15.262012,
+        "tier2_gated": 0.238758,
+        "tier3_elided": null,
+        "tier3_zerocopy": null
+      },
+      "speedups_vs_cpython": {
+        "tier1": 0.6,
+        "tier2": 38.38,
+        "tier3": null,
+        "best_boxed": 38.38,
+        "zerocopy": null
+      },
+      "bench_iters": 10,
+      "tier_hits_bench": {
+        "tier3_hits": 0,
+        "tier2_hits": 1,
+        "tier1_hits": 0,
+        "tier0_hits": 0,
+        "parallel_hits": 0,
+        "zerocopy_hits": 0
+      }
+    },
+    {
+      "name": "saxpy_list",
+      "category": "Scientific / Numeric",
+      "description": "List-producing SAXPY (alpha * a[i] + b[i]) with float() cast & zero-copy",
+      "compile_decision": "compile",
+      "gate_policy": "elided_high_confidence",
+      "static_confidence": 0.92,
+      "recommended_max_tier": 3,
+      "active_tiers": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "disabled_tiers": {},
+      "compile_time_ms": 211.65,
+      "verification": {
+        "all_passed": true,
+        "manual_cases_total": 6,
+        "manual_cases_passed": 6,
+        "trap_cases_total": 7,
+        "trap_cases_passed": 7,
+        "auto_fuzz_cases_total": 9,
+        "auto_fuzz_cases_passed": 9
+      },
+      "timings_ms": {
+        "tier0_cpython": 4.747142,
+        "tier1_conservative": 7.029304,
+        "tier2_gated": 1.826604,
+        "tier3_elided": 1.887204,
+        "tier3_zerocopy": 1.725813
+      },
+      "speedups_vs_cpython": {
+        "tier1": 0.68,
+        "tier2": 2.6,
+        "tier3": 2.52,
+        "best_boxed": 2.6,
+        "zerocopy": 2.75
+      },
+      "bench_iters": 10,
+      "tier_hits_bench": {
+        "tier3_hits": 1,
+        "tier2_hits": 0,
+        "tier1_hits": 0,
+        "tier0_hits": 0,
+        "parallel_hits": 0,
+        "zerocopy_hits": 31
+      }
+    },
+    {
+      "name": "sum_squares_range",
+      "category": "Scientific / Numeric",
+      "description": "Integer sum-of-squares range loop with bigint overflow trap",
+      "compile_decision": "compile",
+      "gate_policy": "gated_speculative",
+      "static_confidence": 0.74,
+      "recommended_max_tier": 2,
+      "active_tiers": [
+        0,
+        1,
+        2
+      ],
+      "disabled_tiers": {},
+      "compile_time_ms": 154.2,
+      "verification": {
+        "all_passed": true,
+        "manual_cases_total": 6,
+        "manual_cases_passed": 6,
+        "trap_cases_total": 6,
+        "trap_cases_passed": 6,
+        "auto_fuzz_cases_total": 8,
+        "auto_fuzz_cases_passed": 8
+      },
+      "timings_ms": {
+        "tier0_cpython": 9.649613,
+        "tier1_conservative": 11.131254,
+        "tier2_gated": 0.000146,
+        "tier3_elided": null,
+        "tier3_zerocopy": null
+      },
+      "speedups_vs_cpython": {
+        "tier1": 0.87,
+        "tier2": 66093.24,
+        "tier3": null,
+        "best_boxed": 66093.24,
+        "zerocopy": null
+      },
+      "bench_iters": 10,
+      "tier_hits_bench": {
+        "tier3_hits": 0,
+        "tier2_hits": 1,
+        "tier1_hits": 0,
+        "tier0_hits": 0,
+        "parallel_hits": 0,
+        "zerocopy_hits": 0
+      }
+    },
+    {
+      "name": "log_sum_exp",
+      "category": "Scientific / Numeric",
+      "description": "Numerically-stable log-sum-exp using negative indexing xs[-1] & reverse 3-arg range",
+      "compile_decision": "compile",
+      "gate_policy": "elided_high_confidence",
+      "static_confidence": 0.92,
+      "recommended_max_tier": 3,
+      "active_tiers": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "disabled_tiers": {},
+      "compile_time_ms": 243.43,
+      "verification": {
+        "all_passed": true,
+        "manual_cases_total": 7,
+        "manual_cases_passed": 7,
+        "trap_cases_total": 7,
+        "trap_cases_passed": 7,
+        "auto_fuzz_cases_total": 9,
+        "auto_fuzz_cases_passed": 9
+      },
+      "timings_ms": {
+        "tier0_cpython": 7.202408,
+        "tier1_conservative": 7.425446,
+        "tier2_gated": 0.465196,
+        "tier3_elided": 0.406529,
+        "tier3_zerocopy": 0.3707
+      },
+      "speedups_vs_cpython": {
+        "tier1": 0.97,
+        "tier2": 15.48,
+        "tier3": 17.72,
+        "best_boxed": 17.72,
+        "zerocopy": 19.43
+      },
+      "bench_iters": 10,
+      "tier_hits_bench": {
+        "tier3_hits": 1,
+        "tier2_hits": 0,
+        "tier1_hits": 0,
+        "tier0_hits": 0,
+        "parallel_hits": 0,
+        "zerocopy_hits": 31
+      }
+    }
+  ]
+}

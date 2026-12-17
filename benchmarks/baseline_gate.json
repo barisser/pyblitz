@@ -1,0 +1,73 @@
+{
+  "benchmarks": {
+    "ascii_wordcount_188kb": {
+      "blitzpy_ms": 0.14595,
+      "cpython_ms": 5.16703,
+      "speedup": 35.4
+    },
+    "dot_product_boxed_100k": {
+      "blitzpy_ms": 0.11712,
+      "cpython_ms": 3.26033,
+      "speedup": 27.84
+    },
+    "dot_product_zc_100k": {
+      "blitzpy_ms": 0.01912,
+      "cpython_ms": 5.29388,
+      "speedup": 276.82
+    },
+    "impure_scale_boxed_10k": {
+      "blitzpy_ms": 0.08273,
+      "cpython_ms": 0.22157,
+      "speedup": 2.68
+    },
+    "impure_scale_zc_10k": {
+      "blitzpy_ms": 0.008,
+      "cpython_ms": 0.48206,
+      "speedup": 60.29
+    },
+    "mandelbrot_count_boxed": {
+      "blitzpy_ms": 0.13948,
+      "cpython_ms": 6.98664,
+      "speedup": 50.09
+    },
+    "monte_carlo_pi_lcg_boxed": {
+      "blitzpy_ms": 0.21082,
+      "cpython_ms": 33.02674,
+      "speedup": 156.66
+    },
+    "mt_4threads_16x_dot_zc": {
+      "blitzpy_ms": 0.47373,
+      "cpython_ms": 84.70208,
+      "speedup": 178.8
+    },
+    "nbody_energy_boxed_350": {
+      "blitzpy_ms": 0.04134,
+      "cpython_ms": 9.54886,
+      "speedup": 231.01
+    },
+    "nbody_energy_zc_1000_8core": {
+      "blitzpy_ms": 0.11512,
+      "cpython_ms": 109.1191,
+      "speedup": 947.83
+    },
+    "particle_ke_zc_soa_50k": {
+      "blitzpy_ms": 0.02038,
+      "cpython_ms": 16.15094,
+      "speedup": 792.39
+    },
+    "particle_pairwise_boxed_300": {
+      "blitzpy_ms": 0.04205,
+      "cpython_ms": 9.81285,
+      "speedup": 233.34
+    },
+    "sum_squares_range_boxed": {
+      "blitzpy_ms": 9e-05,
+      "cpython_ms": 7.09714,
+      "speedup": 77429.33
+    }
+  },
+  "cpu_count": 12,
+  "platform": "Darwin-arm64",
+  "python_version": "3.14.6",
+  "schema_version": "1.0"
+}
