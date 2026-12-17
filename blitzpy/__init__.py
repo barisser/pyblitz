@@ -1,5 +1,14 @@
 """AI-guided multi-tiered speculative compiler for Python."""
 
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+import sys
+import threading
+from types import ModuleType
+from typing import Any, Iterable
+
 from .artifact_builder import build_aot_artifact
 from .compiler import SpeculativeCompiler
 from .decorator import spec_compile
@@ -14,6 +23,83 @@ from .models import (
 from .packed import PackedRecords
 from .runner import run_python_script
 
+jit = spec_compile
+
+_AUTO_IMPL_LOCK = threading.Lock()
+
+
+def _get_auto_runtime() -> ModuleType:
+    """Return the auto-acceleration runtime without triggering `import blitzpy.auto` side effects."""
+    mod = sys.modules.get("blitzpy.auto")
+    if mod is not None:
+        return mod
+    mod = sys.modules.get("blitzpy._auto_impl")
+    if mod is not None:
+        return mod
+    with _AUTO_IMPL_LOCK:
+        mod = sys.modules.get("blitzpy.auto") or sys.modules.get("blitzpy._auto_impl")
+        if mod is not None:
+            return mod
+        auto_path = Path(__file__).resolve().parent / "auto.py"
+        spec = importlib.util.spec_from_file_location("blitzpy._auto_impl", str(auto_path))
+        if spec is None or spec.loader is None:
+            raise ImportError(f"Unable to load blitzpy auto runtime from {auto_path}")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["blitzpy._auto_impl"] = mod
+        spec.loader.exec_module(mod)
+        return mod
+
+
+def enable(
+    include: str | Iterable[str] | None = None,
+    exclude: str | Iterable[str] | None = None,
+    lazy: bool = True,
+    verbose: bool = False,
+    cache_dir: str | Path | None = None,
+) -> dict[str, Any]:
+    """Enable automatic native acceleration for imported modules and ``__main__`` functions."""
+    return _get_auto_runtime().enable(
+        include=include,
+        exclude=exclude,
+        lazy=lazy,
+        verbose=verbose,
+        cache_dir=cache_dir,
+    )
+
+
+def disable() -> None:
+    """Disable automatic acceleration and cleanly restore all original functions & hooks."""
+    mod = sys.modules.get("blitzpy.auto") or sys.modules.get("blitzpy._auto_impl")
+    if mod is not None:
+        mod.disable()
+
+
+def accelerate(
+    target: Any = None,
+    *,
+    lazy: bool = False,
+    verbose: bool = False,
+    cache_dir: str | Path | None = None,
+) -> Any:
+    """Accelerate a function, module (or module name), or caller's module globals."""
+    return _get_auto_runtime().accelerate(
+        target,
+        lazy=lazy,
+        verbose=verbose,
+        cache_dir=cache_dir,
+    )
+
+
+def status() -> dict[str, Any]:
+    """Return auto-acceleration status, active tiers, and tracked functions."""
+    return _get_auto_runtime().status()
+
+
+def stats() -> dict[str, dict[str, int]]:
+    """Return live per-function tier-hit, zero-copy, parallel, and deopt counters."""
+    return _get_auto_runtime().stats()
+
+
 __all__ = [
     "CompilationPlan",
     "CompiledFunction",
@@ -23,7 +109,13 @@ __all__ = [
     "SpeculativeCompiler",
     "TierSpec",
     "VerificationReport",
+    "accelerate",
     "build_aot_artifact",
+    "disable",
+    "enable",
+    "jit",
     "run_python_script",
     "spec_compile",
+    "stats",
+    "status",
 ]
