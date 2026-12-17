@@ -7,6 +7,8 @@ from array import array
 import json
 import os
 from pathlib import Path
+import stat
+import subprocess
 import tempfile
 import time
 from typing import Any
@@ -304,6 +306,55 @@ def inspect_artifact_cli(artifact_dir: str) -> int:
     return 0
 
 
+def install_hooks_cli() -> int:
+    """Configure git core.hooksPath to `.githooks` and ensure pre-commit is executable."""
+    rev = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if rev.returncode != 0 or not rev.stdout.strip():
+        print("Error: not inside a git repository; cannot install git hooks.")
+        return 1
+
+    repo_root = Path(rev.stdout.strip())
+    hook_path = repo_root / ".githooks" / "pre-commit"
+    if not hook_path.exists():
+        print(f"Error: hook script not found at {hook_path}")
+        return 1
+
+    # Ensure executable bit is set on .githooks/pre-commit
+    if not os.access(hook_path, os.X_OK):
+        mode = hook_path.stat().st_mode
+        hook_path.chmod(mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+    if not os.access(hook_path, os.X_OK):
+        print(f"Error: {hook_path} is not executable.")
+        return 1
+
+    cfg = subprocess.run(
+        ["git", "config", "core.hooksPath", ".githooks"],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if cfg.returncode != 0:
+        err = (cfg.stderr or cfg.stdout).strip()
+        print(f"Error configuring git hooksPath: {err}")
+        return 1
+
+    print("=" * 80)
+    print("  BLITZPY GIT HOOKS INSTALLED")
+    print("=" * 80)
+    print("  core.hooksPath : .githooks")
+    print(f"  pre-commit     : {hook_path} (executable)")
+    print("  Tip            : Set BLITZPY_FULL_PRECOMMIT=1 for full suite, or git commit --no-verify to bypass.")
+    print("=" * 80)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="blitzpy",
@@ -364,6 +415,14 @@ def main(argv: list[str] | None = None) -> int:
     p_check.add_argument("--update-baseline", action="store_true", help="Record current timings as the new baseline")
     p_check.add_argument("--rebuild", action="store_true", help="Ignore .so cache and recompile before checking")
     p_check.add_argument("--skip-tests", action="store_true", help="Skip unittest discovery (run soundness + perf gates only)")
+    p_check.add_argument("--json-out", default=None, help="Write full check JSON report to this path")
+    p_check.add_argument("--markdown-summary", default=None, help="Write Markdown scorecard summary to this path")
+
+    # blitzpy install-hooks
+    sub.add_parser(
+        "install-hooks",
+        help="Configure git core.hooksPath=.githooks and verify .githooks/pre-commit is executable",
+    )
 
     args = parser.parse_args(argv)
 
@@ -423,7 +482,12 @@ def main(argv: list[str] | None = None) -> int:
             update_baseline=args.update_baseline,
             rebuild=args.rebuild,
             skip_tests=args.skip_tests,
+            json_out=args.json_out,
+            markdown_summary=args.markdown_summary,
         )
+
+    if args.command == "install-hooks":
+        return install_hooks_cli()
 
     return 1
 

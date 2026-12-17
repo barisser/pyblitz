@@ -35,8 +35,24 @@ jobs:
       - name: Run full unit, trap soundness, and concurrency test suite
         run: python3 -m unittest discover -s tests -v
 
-      - name: Run PyPerformance soundness gate & smoke speed check
-        run: python3 -m blitzpy check --skip-tests --max-regression-pct 100
+      - name: Run PyPerformance soundness gate & benchmark scorecard
+        run: |
+          set +e
+          python3 -m blitzpy check --skip-tests --max-regression-pct 100 --markdown-summary /tmp/blitzpy_gate_summary.md
+          rc=$?
+          if [ -f /tmp/blitzpy_gate_summary.md ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            cat /tmp/blitzpy_gate_summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit $rc
+
+      - name: Verify README metrics are up to date
+        run: |
+          if [ -f scripts/update_readme_metrics.py ]; then
+            python3 scripts/update_readme_metrics.py --check
+          fi
+
+      - name: Verify pre-commit hook script syntax
+        run: bash -n .githooks/pre-commit
 
       - name: Verify table generator script
         run: python3 paper/generate_tables.py --format both > /dev/null
