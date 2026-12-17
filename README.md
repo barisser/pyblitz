@@ -25,10 +25,48 @@
 | Full CPython C-API ecosystem (PyTorch/NumPy/wheels) | Yes | Slow `cpyext` | Yes | Yes | **Yes** |
 | Cold startup / warmup | Low | Low | High (~370 ms JIT) | Low | **~8 ms (AOT)** |
 | Adversarial trap soundness (45 traps: bigints, subclasses, NaN, partial mutation) | 45/45 | 45/45 | 19/45 (**10 silent bugs**) | 45/45 (unmod) | **45/45 (0 silent bugs)** |
-| Boxed compute geomean vs CPython 3.12 | 1.0× | 13.8× | 9.3×* | 0.8–1.2× | **52.1×** |
+| Boxed compute geomean vs CPython 3.12 | 1.0× | 13.8× | 8.9×* | 0.8–1.2× | **52.1×** |
 | Zero-copy (`array('d')` / NumPy / `PackedRecords`) | 1.0× | — | 38–84× | 37–153× (typed) | **260× (up to 1,000×+)** |
 
 *\*Numba fails to compile `list[dict]` kernels and undecorated helpers, and silently wraps `int64` overflows.*
+
+---
+
+<!-- BLITZPY_METRICS_START -->
+## Live Topline Metrics Scorecard
+
+_Tracked automatically from [`benchmarks/baseline_gate.json`](benchmarks/baseline_gate.json) · Platform: `Darwin-arm64` · Python `3.14.6` · `12` CPU cores · 13 regression-gate benchmarks_
+
+| Metric | Current Best | Details / Comparison |
+| :--- | ---: | :--- |
+| **Boxed Compute Geomean Speedup** | **130.4×** | 8 boxed gate kernels vs CPython · 13-kernel baseline suite: blitzpy 52.1×, PyPy 13.8×, Numba 8.85× |
+| **Zero-Copy SIMD Geomean Speedup** | **387.1×** | 5 zero-copy gate kernels vs CPython · cross-compiler ZC suite: blitzpy 259.9×, Numba+NumPy 78.5×, Cython typed 80.2× |
+| **Peak Multi-Core SIMD Speedup** | **1,490×** | `nbody_energy_zc_1000_8core` (0.0705 ms vs 105.05 ms CPython) |
+| **Peak Boxed Speedup** | **84,146×** | `sum_squares_range_boxed` (0.00009 ms vs 7.502 ms CPython) |
+| **Zero-Copy Atomic In-Place (`array('d')`)** | **123.6×** | `impure_scale_zc_10k` (0.00394 ms vs 0.4865 ms CPython · Two-Phase Atomic T1) |
+| **Soundness & Trap Pass Rate** | **100% (0 silent bugs)** | `14/14` PyPerformance kernels · `88/88` PyPerf suite traps (+121 auto-fuzz) · `45/45` baseline traps |
+| **Automated Test Suite** | **66 tests** | Unit, safety, adversarial trap, AOT tamper & concurrency suite (`tests/`) |
+
+### Per-Kernel Current Best (`benchmarks/baseline_gate.json`)
+
+| Benchmark | Category / Layout | blitzpy (ms) | CPython (ms) | Speedup vs CPython |
+| :--- | :--- | ---: | ---: | ---: |
+| `ascii_wordcount_188kb` | Boxed (ASCII Text Scan) | 0.1456 | 5.209 | **35.8×** |
+| `dot_product_boxed_100k` | Boxed (`list[float]` 4× Unrolled) | 0.1181 | 3.226 | **27.3×** |
+| `dot_product_zc_100k` | Zero-Copy (PEP 3118 `array('d')`) | 0.0180 | 5.142 | **286.0×** |
+| `impure_scale_boxed_10k` | Boxed (Atomic In-Place T1) | 0.0827 | 0.2187 | **2.64×** |
+| `impure_scale_zc_10k` | Zero-Copy (Atomic In-Place T1) | 0.00394 | 0.4865 | **123.6×** |
+| `mandelbrot_count_boxed` | Boxed (Escape-Time Loop) | 0.1381 | 6.928 | **50.1×** |
+| `monte_carlo_pi_lcg_boxed` | Boxed (Integer LCG Loop) | 0.2103 | 33.189 | **157.8×** |
+| `mt_4threads_16x_dot_zc` | Zero-Copy (4-Thread `array('d')`) | 0.4250 | 82.264 | **193.6×** |
+| `nbody_energy_boxed_350` | Boxed (O(N²) `list[float]`) | 0.0415 | 9.452 | **228.0×** |
+| `nbody_energy_zc_1000_8core` | Zero-Copy (8-Core SIMD `array('d')`) | 0.0705 | 105.05 | **1,490×** |
+| `particle_ke_zc_soa_50k` | Zero-Copy (`PackedRecords` SoA) | 0.0187 | 15.934 | **852.7×** |
+| `particle_pairwise_boxed_300` | Boxed (`list[dict]` Records) | 0.0430 | 9.158 | **213.0×** |
+| `sum_squares_range_boxed` | Boxed (Int Range / Closed-Form) | 0.00009 | 7.502 | **84,146×** |
+
+_To refresh after an optimization: `python3 -m blitzpy check --update-baseline && python3 scripts/update_readme_metrics.py`._
+<!-- BLITZPY_METRICS_END -->
 
 ---
 
@@ -54,9 +92,58 @@ blitzpy --help
 
 ---
 
-### 2. Recommended Production Workflow: AOT Build → Normal Python `import`
+### 2. Dead-Simple 1-Line Acceleration (Zero Config!)
 
-Compile any Python module **once** (locally or in CI) into a drop-in importable Python package:
+Add **one line** at the top of your script or app — `blitzpy` automatically discovers and compiles eligible pure-Python functions in your imported user modules and `__main__` (while safely skipping stdlib, `site-packages`, and dynamic/unsafe functions):
+
+```python
+import blitzpy.auto  # That's it — pure Python loops auto-accelerate!
+
+def dot_product(a, b):
+    total = 0.0
+    for i in range(len(a)):
+        total += a[i] * b[i]
+    return total
+
+print(dot_product([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]))  # Runs native C / SIMD!
+```
+
+Prefer explicit control? Use any of the concise top-level helpers:
+
+```python
+import blitzpy
+
+# Option A: Decorator on specific hot functions (concise alias for @spec_compile)
+@blitzpy.jit  # or @blitzpy.jit(lazy=True)
+def sum_squares(n):
+    total = 0
+    for i in range(n):
+        total += i * i
+    return total
+
+# Option B: Accelerate all eligible functions in the current module (or a target module/function)
+blitzpy.accelerate()            # accelerates caller's module globals in-place
+blitzpy.accelerate(my_module)   # accelerates an already-imported module in-place
+fast_fn = blitzpy.accelerate(plain_fn)
+
+# Option C: Programmatic toggle for imported user modules + __main__
+blitzpy.enable(include=["my_app*"], exclude=["my_app.tests*"], lazy=True, verbose=False)
+# ... import & run your modules ...
+print(blitzpy.status())         # accelerated functions & active tiers
+print(blitzpy.stats())          # live tier hits, zero-copy hits, deopts
+blitzpy.disable()               # cleanly restores original Python functions & hooks
+```
+
+Runtime environment controls work out of the box:
+- `BLITZPY_DISABLE_NATIVE=1`: instant kill-switch (turns `blitzpy.auto` / `enable()` into a pure-Python no-op).
+- `BLITZPY_AUTO_VERBOSE=1`: prints a concise summary of auto-accelerated functions.
+- Local script runner with wall-clock comparison: `blitzpy run examples/text_scan.py`.
+
+---
+
+### 3. Production Workflow: Sealed AOT Build → Normal Python `import`
+
+For production deployments where you want **no AI, no `clang`, and 0 ms JIT warmup**, compile any Python module **once** (locally or in CI) into a drop-in importable Python package:
 
 ```bash
 # 1. Build a drop-in compiled module (runs static analysis, clang -O3, and auto-fuzz verification):
@@ -66,7 +153,7 @@ blitzpy build examples/physics_sim.py --as-module -o dist/ --canary 100
 blitzpy inspect dist/physics_sim
 ```
 
-Now import and use it like any regular Python module — **no AI, no `clang`, 0 ms JIT warmup**:
+Now import and use it like any regular Python module:
 
 ```python
 # Run with: PYTHONPATH=dist python3 your_app.py
@@ -89,11 +176,7 @@ print("Telemetry:", physics_sim.__blitzpy_stats__())
   ```
 - **Tamper & platform protection:** Every `.so` binary and `_original.py` is SHA-256 verified against `manifest.json` on import. Missing, incompatible-arch, or tampered `.so` files automatically fall back to Tier 0 Python.
 
----
-
-### 3. Standalone Script Bundle (For Batch Jobs / CLIs)
-
-Omit `--as-module` to emit a self-contained runnable folder with `run_artifact.py`:
+Omit `--as-module` to emit a standalone runnable script bundle with `run_artifact.py`:
 
 ```bash
 blitzpy build examples/physics_sim.py -o dist/physics_sim_app --canary 100
@@ -102,42 +185,16 @@ python3 dist/physics_sim_app/run_artifact.py
 
 ---
 
-### 4. Local Development: Cached `run` and `@spec_compile`
-
-While iterating locally, skip the manual build step:
-
-```bash
-# Compile eligible functions (disk-cached by AST hash) and compare wall-clock vs CPython:
-blitzpy run examples/text_scan.py
-```
-
-Or accelerate specific functions inside an existing codebase with `@spec_compile`:
-
-```python
-from blitzpy import spec_compile
-
-@spec_compile  # or @spec_compile(lazy=True)
-def dot_product(a, b):
-    total = 0.0
-    for i in range(len(a)):
-        total += a[i] * b[i]
-    return total
-
-print(dot_product([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]))  # 32.0 (boxed fast path)
-print(dot_product.stats())                             # tier hits, deopts, etc.
-```
-
----
-
-### 5. Unlock Maximum C/SIMD Speed with Zero-Copy Layouts
+### 4. Unlock Maximum C/SIMD Speed with Zero-Copy Layouts
 
 The **exact same plain Python function** runs both boxed (`list`, `list[dict]`) and zero-copy (`array('d')`, `memoryview`, NumPy 1D arrays, `PackedRecords`):
 
 ```python
 from array import array
-from blitzpy import PackedRecords, spec_compile
+import blitzpy
+from blitzpy import PackedRecords
 
-@spec_compile
+@blitzpy.jit
 def dot_product(a, b):
     total = 0.0
     for i in range(len(a)):
@@ -151,7 +208,7 @@ dot_product([1.0, 2.0, 3.0], [4.0, 5.0, 6.0])
 dot_product(array("d", [1.0, 2.0, 3.0]), array("d", [4.0, 5.0, 6.0]))
 
 # Dict-as-struct records -> PackedRecords SoA (~800x over CPython, 100% CPython-compatible!)
-@spec_compile
+@blitzpy.jit
 def kinetic_energy(particles):
     total = 0.0
     for p in particles:
@@ -168,7 +225,7 @@ print(kinetic_energy(records))
 
 ---
 
-### 6. Using Live LLMs (Gemini, OpenAI, Local Ollama)
+### 5. Using Live LLMs (Gemini, OpenAI, Local Ollama)
 
 By default, `blitzpy` uses its deterministic `offline` static planner (zero API keys, zero network calls). To use a live LLM planner (and optional Tier 3 C99 kernel synthesis + compiler/verifier self-repair loop):
 
@@ -184,6 +241,32 @@ blitzpy run examples/physics_sim.py --provider ollama --model qwen2.5-coder:7b
 ```
 
 Every LLM proposal is treated as **untrusted**: hard static safety vetoes, subprocess crash-isolated verification, adversarial fuzzing, and runtime gates guarantee an overconfident or hallucinating LLM can never silently corrupt outputs.
+
+---
+
+## Per-Commit Regression Checks & PR Metric Tracking
+
+Every commit and pull request can verify soundness, tests, and topline speed automatically:
+
+```bash
+# 1. One-time setup: enable per-commit soundness + speed checks (.githooks/pre-commit):
+blitzpy install-hooks
+# (Set BLITZPY_FULL_PRECOMMIT=1 to run the full unittest suite on every commit.)
+
+# 2. Run the full regression gate locally (tests + 14-kernel soundness + speed benchmarks):
+python3 -m blitzpy check
+
+# 3. Fast soundness + speed loop while iterating (~4-15s):
+python3 -m blitzpy check --skip-tests
+
+# 4. After landing an optimization, refresh the baseline snapshot AND README topline metrics for your PR diff:
+python3 -m blitzpy check --update-baseline && python3 scripts/update_readme_metrics.py
+
+# 5. Verify README metrics are fresh (enforced in CI):
+python3 scripts/update_readme_metrics.py --check
+```
+
+GitHub Actions CI automatically runs the full unit suite, executes `blitzpy check --skip-tests --markdown-summary ...` to publish a live benchmark & soundness scorecard in `$GITHUB_STEP_SUMMARY`, and verifies `scripts/update_readme_metrics.py --check`.
 
 ---
 
@@ -210,23 +293,6 @@ python3 -m benchmarks.run_baselines
 
 # Regenerate Markdown & LaTeX tables from JSON results:
 python3 paper/generate_tables.py --format both
-```
-
----
-
-## Every-Improvement Regression Gate & Tests
-
-Run before and after every compiler change to verify all **54 unit/trap/concurrency tests**, **14-kernel soundness (134 traps)**, and **13 speed/multi-thread benchmarks** against [`benchmarks/baseline_gate.json`](benchmarks/baseline_gate.json):
-
-```bash
-# Full gate (recommended before every PR/commit):
-python3 -m blitzpy check
-
-# Fast soundness + speed loop while iterating (~4s):
-python3 -m blitzpy check --skip-tests
-
-# Update baseline snapshot after landing an intentional speedup:
-python3 -m blitzpy check --update-baseline
 ```
 
 ---
