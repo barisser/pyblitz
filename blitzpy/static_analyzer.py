@@ -442,21 +442,123 @@ def _infer_param_clue(
     return "f64" if float_heavy else "i64"
 
 
+def _has_outer_break_or_any_return(stmts: list[ast.stmt], inside_inner_loop: bool = False) -> bool:
+    for s in stmts:
+        if isinstance(s, ast.Return):
+            return True
+        if isinstance(s, ast.Break) and not inside_inner_loop:
+            return True
+        if isinstance(s, (ast.For, ast.While)):
+            if _has_outer_break_or_any_return(s.body, inside_inner_loop=True):
+                return True
+            if _has_outer_break_or_any_return(s.orelse, inside_inner_loop=inside_inner_loop):
+                return True
+        elif isinstance(s, ast.If):
+            if _has_outer_break_or_any_return(s.body, inside_inner_loop=inside_inner_loop):
+                return True
+            if _has_outer_break_or_any_return(s.orelse, inside_inner_loop=inside_inner_loop):
+                return True
+        elif isinstance(s, (ast.With, ast.Try)):
+            return True
+    return False
+
+
+def _has_loop_carried_local(
+    outer_for: ast.For,
+    pre_loop_vars: set[str],
+    acc_name: str,
+) -> bool:
+    """Return True if any local variable written inside `outer_for` may be read before assignment."""
+    written_inside: set[str] = set()
+    for node in ast.walk(outer_for):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store) and node.id != acc_name:
+            written_inside.add(node.id)
+
+    def _expr_uses_unassigned(expr: ast.expr, def_assigned: set[str]) -> bool:
+        for sub in ast.walk(expr):
+            if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Load):
+                if sub.id in written_inside and sub.id not in def_assigned:
+                    return True
+        return False
+
+    def _target_names(target: ast.expr) -> set[str]:
+        return {n.id for n in ast.walk(target) if isinstance(n, ast.Name)}
+
+    def _check_block(stmts: list[ast.stmt], def_assigned: set[str]) -> tuple[bool, set[str]]:
+        cur = set(def_assigned)
+        for st in stmts:
+            if isinstance(st, ast.Assign):
+                if _expr_uses_unassigned(st.value, cur):
+                    return True, cur
+                for t in st.targets:
+                    cur |= _target_names(t)
+            elif isinstance(st, ast.AugAssign):
+                if isinstance(st.target, ast.Name) and st.target.id != acc_name:
+                    if st.target.id in written_inside and st.target.id not in cur:
+                        return True, cur
+                if _expr_uses_unassigned(st.value, cur):
+                    return True, cur
+                cur |= _target_names(st.target)
+            elif isinstance(st, ast.If):
+                if _expr_uses_unassigned(st.test, cur):
+                    return True, cur
+                bad_b, da_b = _check_block(st.body, cur)
+                if bad_b:
+                    return True, cur
+                bad_e, da_e = _check_block(st.orelse, cur)
+                if bad_e:
+                    return True, cur
+                cur = da_b & da_e
+            elif isinstance(st, ast.For):
+                if _expr_uses_unassigned(st.iter, cur):
+                    return True, cur
+                inner_cur = cur | _target_names(st.target)
+                bad_b, _ = _check_block(st.body, inner_cur)
+                if bad_b:
+                    return True, cur
+                bad_e, _ = _check_block(st.orelse, cur)
+                if bad_e:
+                    return True, cur
+            elif isinstance(st, ast.While):
+                if _expr_uses_unassigned(st.test, cur):
+                    return True, cur
+                bad_b, _ = _check_block(st.body, cur)
+                if bad_b:
+                    return True, cur
+                bad_e, _ = _check_block(st.orelse, cur)
+                if bad_e:
+                    return True, cur
+            elif isinstance(st, ast.Expr):
+                if _expr_uses_unassigned(st.value, cur):
+                    return True, cur
+            elif isinstance(st, (ast.Break, ast.Continue, ast.Pass)):
+                pass
+            else:
+                return True, cur
+        return False, cur
+
+    init_assigned = set(pre_loop_vars) | _target_names(outer_for.target)
+    bad, _ = _check_block(outer_for.body, init_assigned)
+    return bad
+
+
 def _detect_parallel_additive_reduction(
     fn_node: ast.FunctionDef,
     is_pure: bool,
     float_heavy: bool,
 ) -> str | None:
-    """Detect pure float additive reductions safe for multi-core parallel slicing.
+    """Detect pure float or integer additive reductions safe for multi-core parallel slicing.
 
     Pattern:
-      acc = 0.0
-      ... (optional scalar setup like `n = len(a)`)
-      for ...:   # single outer loop; no break; only writes `acc += ...`, never reads `acc`
+      acc = 0.0  # or acc = 0
+      ... (optional pure scalar assignments like `n = len(a)`)
+      for ...:   # single outer loop; no break targeting outer loop; no return;
+                 # only writes `acc += ...`, never reads `acc`; no loop-carried state
           ...
       return acc
     """
-    if not is_pure or not float_heavy:
+    _ = float_heavy
+    if not is_pure:
         return None
     stmts = [
         s
@@ -470,26 +572,33 @@ def _detect_parallel_additive_reduction(
         return None
     acc_name = ret.id
 
-    # Must initialize acc = 0.0 before the outer for-loop
+    # Must initialize acc = 0 / 0.0 before the outer for-loop (only Assign stmts allowed before outer_for)
     init_found = False
     outer_for: ast.For | None = None
     pre_loop_vars: set[str] = {a.arg for a in fn_node.args.args}
     for s in stmts[:-1]:
+        if outer_for is not None:
+            return None  # statements after outer loop before return
         if isinstance(s, ast.Assign):
             for t in s.targets:
                 for sub in ast.walk(t):
                     if isinstance(sub, ast.Name):
                         pre_loop_vars.add(sub.id)
-            if len(s.targets) == 1 and isinstance(s.targets[0], ast.Name):
-                if s.targets[0].id == acc_name and isinstance(s.value, ast.Constant) and s.value.value == 0.0:
+            if len(s.targets) == 1 and isinstance(s.targets[0], ast.Name) and s.targets[0].id == acc_name:
+                if (
+                    isinstance(s.value, ast.Constant)
+                    and not isinstance(s.value.value, bool)
+                    and isinstance(s.value.value, (int, float))
+                    and s.value.value == 0
+                ):
                     init_found = True
+                else:
+                    init_found = False
         elif isinstance(s, ast.For):
-            if outer_for is not None:
-                return None  # multiple sequential top-level loops
             outer_for = s
-        elif outer_for is not None:
-            return None  # statements after outer loop before return
-    if not init_found or outer_for is None:
+        else:
+            return None
+    if not init_found or outer_for is None or outer_for.orelse:
         return None
 
     # Do not parallelize 3-arg range loops (non-unit or negative step)
@@ -500,16 +609,18 @@ def _detect_parallel_additive_reduction(
     ):
         return None
 
+    # Inner-loop breaks are safe; breaks targeting outer_for or any return are not
+    if _has_outer_break_or_any_return(outer_for.body, inside_inner_loop=False):
+        return None
+
     loop_targets: set[str] = set()
     for node in ast.walk(outer_for):
         if isinstance(node, ast.For) and isinstance(node.target, ast.Name):
             loop_targets.add(node.target.id)
 
-    # Check inside outer_for: no break/return, no loop-carried state, and acc_name is ONLY updated via `acc += ...`
+    # Check inside outer_for: no loop-carried pre-loop state, and acc_name is ONLY updated via `acc += ...`
     has_add_update = False
     for node in ast.walk(outer_for):
-        if isinstance(node, (ast.Break, ast.Return)):
-            return None
         if isinstance(node, ast.AugAssign):
             if isinstance(node.target, ast.Name) and node.target.id == acc_name:
                 if not isinstance(node.op, ast.Add):
@@ -532,7 +643,13 @@ def _detect_parallel_additive_reduction(
         elif isinstance(node, ast.Name) and node.id == acc_name and isinstance(node.ctx, ast.Load):
             return None
 
-    return acc_name if has_add_update else None
+    if not has_add_update:
+        return None
+
+    if _has_loop_carried_local(outer_for, pre_loop_vars, acc_name):
+        return None
+
+    return acc_name
 
 
 def _detect_atomic_inplace_target(

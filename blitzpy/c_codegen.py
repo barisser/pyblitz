@@ -18,6 +18,7 @@ import re
 from typing import Callable
 
 from .models import CompilationPlan, FunctionStaticFacts, TierSpec
+from . import opt_parallel
 
 
 def _parse_dict_keys(type_str: str) -> list[str] | None:
@@ -2397,138 +2398,19 @@ def _emit_parallel_simd_kernel(
     loop_depth: int,
     kernel_name: str,
 ) -> str:
-    """Emit a SIMD + multi-core pthread parallel reduction kernel for pure float reductions."""
-    params = [a.arg for a in fn_node.args.args]
-    k_sig, _ = build_tier3_kernel_signature(fn_node, spec, loop_depth, force_unpacked=True)
-    k_sig = k_sig.replace("_tier3_kernel", kernel_name, 1)
-
-    # Extract parameter declarations for the context struct and slice signature
-    param_decls: list[tuple[str, str]] = []  # (c_type_and_name, arg_name)
-    len_var_for_threshold: str | None = None
-    for p in params:
-        pt = spec.param_types[p]
-        dict_keys = _parse_dict_keys(pt)
-        if dict_keys is not None:
-            param_decls.append((f"Py_ssize_t _len_{p}", f"_len_{p}"))
-            if len_var_for_threshold is None:
-                len_var_for_threshold = f"_len_{p}"
-            for k in dict_keys:
-                param_decls.append((f"const double *restrict _soa_{p}_{k}", f"_soa_{p}_{k}"))
-        elif pt == "list[f64]":
-            param_decls.append((f"Py_ssize_t _len_{p}", f"_len_{p}"))
-            if len_var_for_threshold is None:
-                len_var_for_threshold = f"_len_{p}"
-            param_decls.append((f"const double *restrict _buf_{p}", f"_buf_{p}"))
-        elif pt == "list[i64]":
-            param_decls.append((f"Py_ssize_t _len_{p}", f"_len_{p}"))
-            if len_var_for_threshold is None:
-                len_var_for_threshold = f"_len_{p}"
-            param_decls.append((f"const int64_t *restrict _buf_{p}", f"_buf_{p}"))
-        elif pt in ("bytes", "ascii_str"):
-            param_decls.append((f"Py_ssize_t _len_{p}", f"_len_{p}"))
-            if len_var_for_threshold is None:
-                len_var_for_threshold = f"_len_{p}"
-            param_decls.append((f"const uint8_t *restrict _buf_{p}", f"_buf_{p}"))
-        else:
-            param_decls.append((f"{_c_scalar_type(pt)} {p}", p))
-
-    slice_mode = "strided" if loop_depth >= 2 else "chunked"
-    threshold = 512 if loop_depth >= 2 else 131072
-    all_seq_params = [
-        p for p, t in spec.param_types.items()
-        if (t.startswith("list[") and not _parse_dict_keys(t)) or t in ("bytes", "ascii_str")
-    ]
-    len_aliases, coindexed_pairs = _collect_coindexed_length_guards(fn_node, all_seq_params)
-    hoisted_ge = set(coindexed_pairs)
-
-    slice_emitter = _NativeExprEmitter(
-        tier=3,
-        param_types=spec.param_types,
-        return_type="f64",
-        helper_names=helper_names,
-        checked_overflow=False,
-        use_unpacked_buffers=True,
-        simd_pragmas=True,
-        parallel_slice_mode=slice_mode,
-        hoisted_len_ge=hoisted_ge,
-        len_aliases=len_aliases,
+    """Emit a SIMD + multi-core spin-pool parallel reduction kernel for pure float reductions."""
+    return opt_parallel.emit_parallel_float_simd_kernel(
+        fn_node,
+        spec,
+        helper_names,
+        loop_depth,
+        kernel_name,
+        build_tier3_kernel_signature=build_tier3_kernel_signature,
+        parse_dict_keys=_parse_dict_keys,
+        c_scalar_type=_c_scalar_type,
+        collect_coindexed_length_guards=_collect_coindexed_length_guards,
+        emitter_cls=_NativeExprEmitter,
     )
-    for stmt in fn_node.body:
-        slice_emitter.emit_stmt(stmt)
-
-    # Also emit single-threaded SIMD path for small inputs (< threshold)
-    seq_emitter = _NativeExprEmitter(
-        tier=3,
-        param_types=spec.param_types,
-        return_type="f64",
-        helper_names=helper_names,
-        checked_overflow=False,
-        use_unpacked_buffers=True,
-        simd_pragmas=True,
-        parallel_slice_mode=None,
-        hoisted_len_ge=hoisted_ge,
-        len_aliases=len_aliases,
-    )
-    for stmt in fn_node.body:
-        seq_emitter.emit_stmt(stmt)
-
-    slice_params = ", ".join(
-        [d for d, _ in param_decls] + ["int _par_tid", "int _par_nt", "double *_out_val"]
-    )
-    struct_fields = "\n".join(f"    {d.replace('restrict ', '')};" for d, _ in param_decls)
-    ctx_init = "\n".join(f"    ctx.{n} = {n};" for _, n in param_decls)
-    tramp_args = ", ".join(f"c->{n}" for _, n in param_decls)
-    seq_call_args = ", ".join([n for _, n in param_decls] + ["_out_val"])
-
-    code = f"""
-static ExecStatus {kernel_name}_seq({', '.join([d for d, _ in param_decls] + ['double *_out_val'])}) {{
-    #pragma clang fp reassociate(on) contract(fast)
-{chr(10).join(seq_emitter.render_lines())}
-    return EXEC_OK;
-}}
-
-static ExecStatus {kernel_name}_slice({slice_params}) {{
-    #pragma clang fp reassociate(on) contract(fast)
-{chr(10).join(slice_emitter.render_lines())}
-    return EXEC_OK;
-}}
-
-typedef struct {{
-{struct_fields}
-    double partials[BLITZPY_MAX_THREADS];
-    ExecStatus statuses[BLITZPY_MAX_THREADS];
-}} _{kernel_name}_ParCtx;
-
-static void _{kernel_name}_trampoline(void *vctx, int tid, int nt) {{
-    _{kernel_name}_ParCtx *c = (_{kernel_name}_ParCtx *)vctx;
-    c->partials[tid] = 0.0;
-    c->statuses[tid] = {kernel_name}_slice({tramp_args}, tid, nt, &c->partials[tid]);
-}}
-
-{k_sig} {{
-"""
-    if len_var_for_threshold is not None:
-        code += f"""    if ({len_var_for_threshold} < {threshold}) {{
-        return {kernel_name}_seq({seq_call_args});
-    }}
-    _{kernel_name}_ParCtx ctx;
-{ctx_init}
-    int nt = _blitzpy_pool_run(_{kernel_name}_trampoline, &ctx, BLITZPY_MAX_THREADS);
-    BLITZPY_STAT_INC(_stat_parallel_hits);
-    double _acc = 0.0;
-    for (int _t = 0; _t < nt; _t++) {{
-        if (ctx.statuses[_t] != EXEC_OK) return ctx.statuses[_t];
-        _acc += ctx.partials[_t];
-    }}
-    *_out_val = _acc;
-    return EXEC_OK;
-}}
-"""
-    else:
-        code += f"""    return {kernel_name}_seq({seq_call_args});
-}}
-"""
-    return code
 
 
 def _emit_tier3_wrapper_and_kernel(
@@ -2553,6 +2435,23 @@ def _emit_tier3_wrapper_and_kernel(
     len_aliases, coindexed_pairs = _collect_coindexed_length_guards(fn_node, all_seq_params)
     hoisted_ge = set(coindexed_pairs)
 
+    multi_par_code = (
+        opt_parallel.try_emit_parallel_multi_loop_tier3_kernel(
+            fn_node,
+            spec,
+            helper_names,
+            loop_depth,
+            kernel_sig,
+            parse_dict_keys=_parse_dict_keys,
+            c_scalar_type=_c_scalar_type,
+            collect_coindexed_length_guards=_collect_coindexed_length_guards,
+            emitter_cls=_NativeExprEmitter,
+            patch_deopt_frees=_patch_deopt_frees,
+        )
+        if (not spec.custom_c_body and not can_parallel and use_unpacked)
+        else None
+    )
+
     if spec.custom_c_body:
         indented = "\n".join("    " + ln for ln in spec.custom_c_body.strip().splitlines())
         kernel_code = f"{kernel_sig} {{\n{fp_pragma}{indented}\n    return EXEC_OK;\n}}\n"
@@ -2560,6 +2459,8 @@ def _emit_tier3_wrapper_and_kernel(
         kernel_code = _emit_parallel_simd_kernel(
             fn_node, spec, helper_names, loop_depth, "_tier3_kernel"
         )
+    elif multi_par_code is not None:
+        kernel_code = multi_par_code
     else:
         emitter = _NativeExprEmitter(
             tier=3,
@@ -2766,45 +2667,61 @@ def _emit_tier2_gated(
     fn_node: ast.FunctionDef,
     spec: TierSpec,
     helper_names: set[str],
+    loop_depth: int = 0,
+    parallel_reduction_var: str | None = None,
 ) -> str:
     """Emit Tier 2: gated speculative C function with exact-type & overflow guards."""
     params = [a.arg for a in fn_node.args.args]
     ret_c = _c_scalar_type(spec.return_type)
 
-    k_params: list[str] = []
-    for p in params:
-        pt = spec.param_types[p]
-        if pt in ("bytes", "ascii_str"):
-            k_params.append(f"Py_ssize_t _len_{p}")
-            k_params.append(f"const uint8_t *restrict _buf_{p}")
-        elif pt.startswith("list["):
-            k_params.append(f"PyObject *{p}")
-            k_params.append(f"Py_ssize_t _len_{p}")
-        else:
-            k_params.append(f"{_c_scalar_type(pt)} {p}")
-    if _is_list_return(spec.return_type):
-        ec = _list_ret_elem_c(spec.return_type)
-        k_params.append(f"{ec} **_out_buf")
-        k_params.append("Py_ssize_t *_out_len")
+    par_int_res = opt_parallel.try_emit_tier2_parallel_int_kernel(
+        fn_node,
+        spec,
+        helper_names,
+        loop_depth,
+        parallel_reduction_var,
+        c_scalar_type=_c_scalar_type,
+        emitter_cls=_NativeExprEmitter,
+        patch_deopt_frees=_patch_deopt_frees,
+    )
+    release_gil_t2 = False
+    if par_int_res is not None:
+        kernel_code, release_gil_t2 = par_int_res
     else:
-        k_params.append(f"{ret_c} *_out_val")
+        k_params: list[str] = []
+        for p in params:
+            pt = spec.param_types[p]
+            if pt in ("bytes", "ascii_str"):
+                k_params.append(f"Py_ssize_t _len_{p}")
+                k_params.append(f"const uint8_t *restrict _buf_{p}")
+            elif pt.startswith("list["):
+                k_params.append(f"PyObject *{p}")
+                k_params.append(f"Py_ssize_t _len_{p}")
+            else:
+                k_params.append(f"{_c_scalar_type(pt)} {p}")
+        if _is_list_return(spec.return_type):
+            ec = _list_ret_elem_c(spec.return_type)
+            k_params.append(f"{ec} **_out_buf")
+            k_params.append("Py_ssize_t *_out_len")
+        else:
+            k_params.append(f"{ret_c} *_out_val")
 
-    emitter = _NativeExprEmitter(
-        tier=2,
-        param_types=spec.param_types,
-        return_type=spec.return_type,
-        helper_names=helper_names,
-        checked_overflow=True,  # Always check int64 overflow in Tier 2!
-        use_unpacked_buffers=False,  # Per-element guarded access!
-    )
-    for stmt in fn_node.body:
-        emitter.emit_stmt(stmt)
+        emitter = _NativeExprEmitter(
+            tier=2,
+            param_types=spec.param_types,
+            return_type=spec.return_type,
+            helper_names=helper_names,
+            checked_overflow=True,  # Always check int64 overflow in Tier 2!
+            use_unpacked_buffers=False,  # Per-element guarded access!
+        )
+        for stmt in fn_node.body:
+            emitter.emit_stmt(stmt)
 
-    kernel_code = (
-        f"static ExecStatus _tier2_kernel({', '.join(k_params)}) {{\n"
-        + "\n".join(_patch_deopt_frees(emitter))
-        + "\n    return EXEC_OK;\n}\n"
-    )
+        kernel_code = (
+            f"static ExecStatus _tier2_kernel({', '.join(k_params)}) {{\n"
+            + "\n".join(_patch_deopt_frees(emitter))
+            + "\n    return EXEC_OK;\n}\n"
+        )
 
     w: list[str] = []
     w.append("static ExecStatus _tier2_entry(PyObject *const *args, Py_ssize_t nargs, PyObject **out_obj) {")
@@ -2846,7 +2763,7 @@ def _emit_tier2_gated(
         kernel_name="_tier2_kernel",
         call_args=call_args,
         return_type=spec.return_type,
-        release_gil=False,
+        release_gil=release_gil_t2,
         check_finite=False,
         is_zerocopy=False,
     )
@@ -3433,7 +3350,7 @@ def generate_c_extension(
 #include <pthread.h>
 #include <stdatomic.h>
 
-#define BLITZPY_MAX_THREADS 8
+#define BLITZPY_MAX_THREADS {opt_parallel.BLITZPY_MAX_THREADS}
 #define BLITZPY_STAT_INC(v) atomic_fetch_add_explicit(&(v), (uint64_t)1, memory_order_relaxed)
 #define BLITZPY_STAT_LOAD(v) atomic_load_explicit(&(v), memory_order_relaxed)
 #define BLITZPY_STAT_ZERO(v) atomic_store_explicit(&(v), (uint64_t)0, memory_order_relaxed)
@@ -3513,94 +3430,8 @@ static inline int _blitzpy_try_consume_cooldown(_Atomic int *cd) {{
 }}
 
 static PyObject *_ATTR_SOA_COLS = NULL;
-
-/* Lightweight persistent pthread worker pool for pure parallel reductions */
-typedef void (*_blitzpy_work_fn)(void *ctx, int tid, int nt);
-static pthread_mutex_t _par_dispatch_mu = PTHREAD_MUTEX_INITIALIZER;
-static pthread_mutex_t _par_mu = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t _par_start_cv = PTHREAD_COND_INITIALIZER;
-static pthread_cond_t _par_done_cv = PTHREAD_COND_INITIALIZER;
-static int _par_inited = 0;
-static int _par_spawned = 0;
-static uint64_t _par_gen = 0;
-static int _par_remaining = 0;
-static int _par_active_nt = 1;
-static _blitzpy_work_fn _par_fn = NULL;
-static void *_par_ctx = NULL;
-
-static void *_blitzpy_worker_loop(void *arg) {{
-    int tid = (int)(intptr_t)arg;
-    uint64_t my_gen = 0;
-    for (;;) {{
-        pthread_mutex_lock(&_par_mu);
-        while (_par_gen == my_gen) {{
-            pthread_cond_wait(&_par_start_cv, &_par_mu);
-        }}
-        my_gen = _par_gen;
-        _blitzpy_work_fn fn = _par_fn;
-        void *ctx = _par_ctx;
-        int nt = _par_active_nt;
-        pthread_mutex_unlock(&_par_mu);
-
-        if (tid < nt && fn) {{
-            fn(ctx, tid, nt);
-        }}
-
-        pthread_mutex_lock(&_par_mu);
-        if (--_par_remaining == 0) {{
-            pthread_cond_signal(&_par_done_cv);
-        }}
-        pthread_mutex_unlock(&_par_mu);
-    }}
-    return NULL;
-}}
-
-static int _blitzpy_pool_run(_blitzpy_work_fn fn, void *ctx, int nt) {{
-    if (nt <= 1) {{
-        fn(ctx, 0, 1);
-        return 1;
-    }}
-    if (nt > BLITZPY_MAX_THREADS) nt = BLITZPY_MAX_THREADS;
-    pthread_mutex_lock(&_par_dispatch_mu);
-    if (!_par_inited) {{
-        int spawned = 0;
-        for (int i = 1; i < BLITZPY_MAX_THREADS; i++) {{
-            pthread_t th;
-            if (pthread_create(&th, NULL, _blitzpy_worker_loop, (void *)(intptr_t)(spawned + 1)) == 0) {{
-                pthread_detach(th);
-                spawned++;
-            }}
-        }}
-        _par_spawned = spawned;
-        _par_inited = 1;
-    }}
-    if (_par_spawned <= 0) {{
-        pthread_mutex_unlock(&_par_dispatch_mu);
-        fn(ctx, 0, 1);
-        return 1;
-    }}
-    int eff_nt = (_par_spawned + 1 < nt) ? (_par_spawned + 1) : nt;
-    pthread_mutex_lock(&_par_mu);
-    _par_fn = fn;
-    _par_ctx = ctx;
-    _par_active_nt = eff_nt;
-    _par_remaining = _par_spawned;
-    _par_gen++;
-    pthread_cond_broadcast(&_par_start_cv);
-    pthread_mutex_unlock(&_par_mu);
-
-    /* Calling thread executes slice 0 directly */
-    fn(ctx, 0, eff_nt);
-
-    pthread_mutex_lock(&_par_mu);
-    while (_par_remaining > 0) {{
-        pthread_cond_wait(&_par_done_cv, &_par_mu);
-    }}
-    pthread_mutex_unlock(&_par_mu);
-    pthread_mutex_unlock(&_par_dispatch_mu);
-    return eff_nt;
-}}
 """)
+    sections.append(opt_parallel.emit_spin_pool_runtime())
 
     # Interned Python unicode keys for Dict-as-Struct fast path
     for k in dict_keys:
@@ -3708,7 +3539,15 @@ static int _canary_values_match(PyObject *a, PyObject *b, double rtol) {
 
     # Emit Tier 2 (Gated Speculative)
     if t2 and t2.enabled:
-        sections.append(_emit_tier2_gated(fn_node, t2, helper_names))
+        sections.append(
+            _emit_tier2_gated(
+                fn_node,
+                t2,
+                helper_names,
+                loop_depth=facts.loop_depth,
+                parallel_reduction_var=facts.parallel_reduction_var,
+            )
+        )
     else:
         sections.append(
             "static ExecStatus _tier2_entry(PyObject *const *args, Py_ssize_t nargs, PyObject **out_obj) { return DEOPT_TYPE; }\n"
