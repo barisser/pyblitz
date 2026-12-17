@@ -1,73 +1,135 @@
 {
   "benchmarks": {
     "ascii_wordcount_188kb": {
-      "blitzpy_ms": 0.14561,
-      "cpython_ms": 5.20911,
-      "speedup": 35.77
+      "blitzpy_ms": 0.14588,
+      "cpython_ms": 5.17171,
+      "speedup": 35.45
+    },
+    "conv1d_unequal_zc": {
+      "blitzpy_ms": 0.03887,
+      "cpython_ms": 3.85939,
+      "speedup": 99.29
     },
     "dot_product_boxed_100k": {
-      "blitzpy_ms": 0.11805,
-      "cpython_ms": 3.22598,
-      "speedup": 27.33
+      "blitzpy_ms": 0.12553,
+      "cpython_ms": 3.31212,
+      "speedup": 26.39
     },
     "dot_product_zc_100k": {
-      "blitzpy_ms": 0.01798,
-      "cpython_ms": 5.14153,
-      "speedup": 285.97
+      "blitzpy_ms": 0.0191,
+      "cpython_ms": 5.26218,
+      "speedup": 275.47
+    },
+    "float_bench_boxed": {
+      "blitzpy_ms": 0.62252,
+      "cpython_ms": 17.34786,
+      "speedup": 27.87
     },
     "impure_scale_boxed_10k": {
-      "blitzpy_ms": 0.08272,
-      "cpython_ms": 0.21867,
-      "speedup": 2.64
+      "blitzpy_ms": 0.08487,
+      "cpython_ms": 0.2447,
+      "speedup": 2.88
     },
     "impure_scale_zc_10k": {
-      "blitzpy_ms": 0.00394,
-      "cpython_ms": 0.4865,
-      "speedup": 123.62
+      "blitzpy_ms": 0.00374,
+      "cpython_ms": 0.4844,
+      "speedup": 129.57
+    },
+    "int_cubic_direct_ns": {
+      "blitzpy_ms": 2.23e-05,
+      "blitzpy_ns": 22.25,
+      "cpython_ms": 6.95e-05,
+      "cpython_ns": 69.49,
+      "speedup": 3.12
+    },
+    "log_sum_exp_boxed": {
+      "blitzpy_ms": 0.36741,
+      "cpython_ms": 7.0064,
+      "speedup": 19.07
+    },
+    "log_sum_exp_zc": {
+      "blitzpy_ms": 0.36758,
+      "cpython_ms": 8.99943,
+      "speedup": 24.48
     },
     "mandelbrot_count_boxed": {
-      "blitzpy_ms": 0.13815,
-      "cpython_ms": 6.92822,
-      "speedup": 50.15
+      "blitzpy_ms": 0.13764,
+      "cpython_ms": 7.02883,
+      "speedup": 51.07
     },
     "monte_carlo_pi_lcg_boxed": {
-      "blitzpy_ms": 0.21029,
-      "cpython_ms": 33.18918,
-      "speedup": 157.83
+      "blitzpy_ms": 0.21587,
+      "cpython_ms": 33.23233,
+      "speedup": 153.94
     },
     "mt_4threads_16x_dot_zc": {
-      "blitzpy_ms": 0.42497,
-      "cpython_ms": 82.26448,
-      "speedup": 193.57
+      "blitzpy_ms": 0.38698,
+      "cpython_ms": 84.19488,
+      "speedup": 217.57
     },
     "nbody_energy_boxed_350": {
-      "blitzpy_ms": 0.04146,
-      "cpython_ms": 9.45242,
-      "speedup": 227.96
+      "blitzpy_ms": 0.0402,
+      "cpython_ms": 9.54342,
+      "speedup": 237.39
     },
     "nbody_energy_zc_1000_8core": {
-      "blitzpy_ms": 0.07051,
-      "cpython_ms": 105.05202,
-      "speedup": 1489.92
+      "blitzpy_ms": 0.07284,
+      "cpython_ms": 107.52154,
+      "speedup": 1476.1
     },
     "particle_ke_zc_soa_50k": {
-      "blitzpy_ms": 0.01869,
-      "cpython_ms": 15.9336,
-      "speedup": 852.73
+      "blitzpy_ms": 0.01985,
+      "cpython_ms": 16.06424,
+      "speedup": 809.37
     },
     "particle_pairwise_boxed_300": {
-      "blitzpy_ms": 0.043,
-      "cpython_ms": 9.15814,
-      "speedup": 213.0
+      "blitzpy_ms": 0.04258,
+      "cpython_ms": 9.53997,
+      "speedup": 224.07
+    },
+    "saxpy_list_boxed": {
+      "blitzpy_ms": 1.38479,
+      "cpython_ms": 3.7415,
+      "speedup": 2.7
+    },
+    "saxpy_list_zc": {
+      "blitzpy_ms": 1.26221,
+      "cpython_ms": 6.02032,
+      "speedup": 4.77
+    },
+    "spectral_norm_AtAv_boxed": {
+      "blitzpy_ms": 0.03512,
+      "cpython_ms": 9.58694,
+      "speedup": 273.0
+    },
+    "spectral_norm_AtAv_zc": {
+      "blitzpy_ms": 0.03519,
+      "cpython_ms": 10.03485,
+      "speedup": 285.16
     },
     "sum_squares_range_boxed": {
       "blitzpy_ms": 9e-05,
-      "cpython_ms": 7.50248,
-      "speedup": 84146.13
+      "cpython_ms": 7.27438,
+      "speedup": 81569.62
     }
   },
   "cpu_count": 12,
   "platform": "Darwin-arm64",
   "python_version": "3.14.6",
-  "schema_version": "1.0"
+  "schema_version": "1.1",
+  "summary": {
+    "benchmarks_total": 22,
+    "boxed_geomean_speedup": 75.8,
+    "direct_scalar_dispatch_ns": 22.25,
+    "peak_boxed_benchmark": "sum_squares_range_boxed",
+    "peak_boxed_speedup": 81569.62,
+    "peak_zerocopy_benchmark": "nbody_energy_zc_1000_8core",
+    "peak_zerocopy_speedup": 1476.1,
+    "soundness_kernels_passed": 14,
+    "soundness_kernels_total": 14,
+    "soundness_traps_passed": 134,
+    "soundness_traps_total": 134,
+    "unit_tests_passed": null,
+    "zerocopy_geomean_speedup": 146.28
+  }
 }
