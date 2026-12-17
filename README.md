@@ -24,7 +24,8 @@ print(dot_product([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]))  # Runs native C / SIMD aut
 Want to see the live speedup on your own machine right now?
 
 ```bash
-python3 examples/demo_speedup.py
+python3 examples/demo_speedup.py       # 7-kernel live speedup & soundness demo (~3s)
+python3 examples/demo_big_primes.py    # 5-second big-primes showdown: CPython vs PyPy vs Numba vs Cython vs mypyc vs blitzpy
 ```
 
 ```text

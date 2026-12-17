@@ -442,22 +442,44 @@ def _infer_param_clue(
     return "f64" if float_heavy else "i64"
 
 
+def _stmt_always_exits_iter(stmts: list[ast.stmt]) -> bool:
+    """Return True if a statement block unconditionally continues/breaks/returns."""
+    for s in stmts:
+        if isinstance(s, (ast.Continue, ast.Break, ast.Return)):
+            return True
+        if isinstance(s, ast.If) and s.orelse:
+            if _stmt_always_exits_iter(s.body) and _stmt_always_exits_iter(s.orelse):
+                return True
+    return False
+
+
 def _detect_parallel_additive_reduction(
     fn_node: ast.FunctionDef,
     is_pure: bool,
     float_heavy: bool,
+    ret_clue: str = "f64",
+    allowed_callees: set[str] | None = None,
 ) -> str | None:
-    """Detect pure float additive reductions safe for multi-core parallel slicing.
+    """Detect pure float or integer additive reductions safe for multi-core parallel slicing.
 
     Pattern:
-      acc = 0.0
-      ... (optional scalar setup like `n = len(a)`)
-      for ...:   # single outer loop; no break; only writes `acc += ...`, never reads `acc`
-          ...
+      acc = 0.0   # or acc = 0 for i64 reductions
+      ... (optional pure scalar setup like `n = len(a)`)
+      for ...:    # single outer loop; no outer break; no return; no loop-carried state
+          ...     # inner loops may use `break` safely; `acc` only updated via `acc += ...`
       return acc
     """
-    if not is_pure or not float_heavy:
+    if not is_pure:
         return None
+    if ret_clue == "f64":
+        if not float_heavy:
+            return None
+        expect_int_zero = False
+    elif ret_clue == "i64":
+        expect_int_zero = True
+    else:
+        return None
+
     stmts = [
         s
         for s in fn_node.body
@@ -470,26 +492,43 @@ def _detect_parallel_additive_reduction(
         return None
     acc_name = ret.id
 
-    # Must initialize acc = 0.0 before the outer for-loop
+    # Must initialize acc = 0.0 (float) or acc = 0 (int) before the outer for-loop,
+    # with only pure Assign statements prior to the single outer For loop.
     init_found = False
     outer_for: ast.For | None = None
     pre_loop_vars: set[str] = {a.arg for a in fn_node.args.args}
     for s in stmts[:-1]:
+        if outer_for is not None:
+            return None  # statements after outer loop before return
         if isinstance(s, ast.Assign):
+            assigned_names: set[str] = set()
             for t in s.targets:
                 for sub in ast.walk(t):
                     if isinstance(sub, ast.Name):
                         pre_loop_vars.add(sub.id)
-            if len(s.targets) == 1 and isinstance(s.targets[0], ast.Name):
-                if s.targets[0].id == acc_name and isinstance(s.value, ast.Constant) and s.value.value == 0.0:
+                        assigned_names.add(sub.id)
+            if acc_name in assigned_names:
+                if (
+                    len(s.targets) == 1
+                    and isinstance(s.targets[0], ast.Name)
+                    and s.targets[0].id == acc_name
+                    and isinstance(s.value, ast.Constant)
+                    and not isinstance(s.value.value, bool)
+                    and (
+                        (expect_int_zero and type(s.value.value) is int and s.value.value == 0)
+                        or (not expect_int_zero and isinstance(s.value.value, (int, float)) and s.value.value == 0.0)
+                    )
+                ):
                     init_found = True
+                else:
+                    init_found = False
         elif isinstance(s, ast.For):
-            if outer_for is not None:
-                return None  # multiple sequential top-level loops
             outer_for = s
-        elif outer_for is not None:
-            return None  # statements after outer loop before return
-    if not init_found or outer_for is None:
+        else:
+            return None  # non-assign control flow before outer loop
+    if not init_found or outer_for is None or outer_for.orelse:
+        return None
+    if not isinstance(outer_for.target, ast.Name):
         return None
 
     # Do not parallelize 3-arg range loops (non-unit or negative step)
@@ -505,32 +544,116 @@ def _detect_parallel_additive_reduction(
         if isinstance(node, ast.For) and isinstance(node.target, ast.Name):
             loop_targets.add(node.target.id)
 
-    # Check inside outer_for: no break/return, no loop-carried state, and acc_name is ONLY updated via `acc += ...`
+    # Check inside outer_for:
+    # - No `return` anywhere; no `break` targeting `outer_for` (inner-loop `break` is safe!)
+    # - No mutations to pre-loop variables (except `acc_name += ...` and inner loop targets)
+    # - `acc_name` is ONLY updated via `acc += ...` and never read
+    # - Every local read inside `outer_for` is definitely assigned in the same iteration
+    #   (prevents implicit loop-carried local variables)
     has_add_update = False
-    for node in ast.walk(outer_for):
-        if isinstance(node, (ast.Break, ast.Return)):
-            return None
-        if isinstance(node, ast.AugAssign):
-            if isinstance(node.target, ast.Name) and node.target.id == acc_name:
-                if not isinstance(node.op, ast.Add):
+    global_allowed = (
+        {"math"}
+        | {b.split(".")[0] for b in PURE_BUILTINS}
+        | set(allowed_callees or set())
+    )
+
+    def _check_expr_reads(expr: ast.AST, defined: set[str]) -> bool:
+        for sub in ast.walk(expr):
+            if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Load):
+                if sub.id == acc_name:
+                    return False
+                if sub.id not in defined and sub.id not in global_allowed:
+                    return False
+        return True
+
+    def _walk_block(
+        block: list[ast.stmt],
+        defined: set[str],
+        in_inner_loop: bool,
+    ) -> set[str] | None:
+        nonlocal has_add_update
+        cur_def = set(defined)
+        for st in block:
+            if isinstance(st, ast.Return):
+                return None
+            if isinstance(st, ast.Break):
+                if not in_inner_loop:
+                    return None  # breaking outer loop prevents parallel slicing
+                continue
+            if isinstance(st, ast.Continue):
+                continue
+            if isinstance(st, ast.Pass):
+                continue
+            if isinstance(st, ast.AugAssign):
+                if not isinstance(st.target, ast.Name):
                     return None
-                # Ensure acc_name is not referenced on RHS
-                for rhs_n in ast.walk(node.value):
-                    if isinstance(rhs_n, ast.Name) and rhs_n.id == acc_name:
+                tname = st.target.id
+                if tname == acc_name:
+                    if not isinstance(st.op, ast.Add):
                         return None
-                has_add_update = True
-            elif isinstance(node.target, ast.Name) and node.target.id in pre_loop_vars:
-                return None  # loop-carried state mutation
-        elif isinstance(node, ast.Assign):
-            for t in node.targets:
-                for sub in ast.walk(t):
-                    if isinstance(sub, ast.Name):
-                        if sub.id == acc_name:
-                            return None
-                        if sub.id in pre_loop_vars and sub.id not in loop_targets:
-                            return None  # loop-carried state mutation
-        elif isinstance(node, ast.Name) and node.id == acc_name and isinstance(node.ctx, ast.Load):
-            return None
+                    if not _check_expr_reads(st.value, cur_def):
+                        return None
+                    has_add_update = True
+                else:
+                    if tname in pre_loop_vars:
+                        return None  # loop-carried state mutation
+                    if tname not in cur_def:
+                        return None  # reading unassigned local (loop-carried!)
+                    if not _check_expr_reads(st.value, cur_def):
+                        return None
+            elif isinstance(st, ast.Assign):
+                if not _check_expr_reads(st.value, cur_def):
+                    return None
+                for t in st.targets:
+                    for sub in ast.walk(t):
+                        if isinstance(sub, ast.Name):
+                            if sub.id == acc_name:
+                                return None
+                            if sub.id in pre_loop_vars and sub.id not in loop_targets:
+                                return None  # loop-carried state mutation
+                            cur_def.add(sub.id)
+            elif isinstance(st, ast.If):
+                if not _check_expr_reads(st.test, cur_def):
+                    return None
+                b_def = _walk_block(st.body, cur_def, in_inner_loop)
+                if b_def is None:
+                    return None
+                e_def = _walk_block(st.orelse, cur_def, in_inner_loop) if st.orelse else set(cur_def)
+                if e_def is None:
+                    return None
+                b_exits = _stmt_always_exits_iter(st.body)
+                e_exits = _stmt_always_exits_iter(st.orelse) if st.orelse else False
+                if b_exits and not e_exits:
+                    cur_def = e_def
+                elif e_exits and not b_exits:
+                    cur_def = b_def
+                else:
+                    cur_def = b_def & e_def
+            elif isinstance(st, ast.For):
+                if st.orelse or not isinstance(st.target, ast.Name):
+                    return None
+                if not _check_expr_reads(st.iter, cur_def):
+                    return None
+                inner_def = set(cur_def)
+                inner_def.add(st.target.id)
+                if _walk_block(st.body, inner_def, in_inner_loop=True) is None:
+                    return None
+            elif isinstance(st, ast.While):
+                if st.orelse:
+                    return None
+                if not _check_expr_reads(st.test, cur_def):
+                    return None
+                if _walk_block(st.body, cur_def, in_inner_loop=True) is None:
+                    return None
+            else:
+                return None
+        return cur_def
+
+    init_defined = (pre_loop_vars - {acc_name}) | {outer_for.target.id}
+    if not _check_expr_reads(outer_for.iter, pre_loop_vars - {acc_name}):
+        return None
+    if _walk_block(outer_for.body, init_defined, in_inner_loop=False) is None:
+        return None
 
     return acc_name if has_add_update else None
 
@@ -881,7 +1004,13 @@ def analyze_function(
     parallel_red_var = (
         None
         if visitor.local_empty_lists
-        else _detect_parallel_additive_reduction(fn_node, is_pure, float_heavy)
+        else _detect_parallel_additive_reduction(
+            fn_node,
+            is_pure,
+            float_heavy,
+            ret_clue=ret_clue,
+            allowed_callees=visitor.internal_callees,
+        )
     )
     if parallel_red_var:
         certain_facts.append(f"parallel_additive_reduction:{parallel_red_var}")

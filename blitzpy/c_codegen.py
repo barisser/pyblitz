@@ -895,9 +895,22 @@ class _NativeExprEmitter:
             raise ValueError(f"Unsupported int BinOp: {ast.dump(node.op)}")
 
         if isinstance(node, ast.BoolOp):
-            op_s = " && " if isinstance(node.op, ast.And) else " || "
-            parts = [f"({self.emit_expr(v)[0]})" for v in node.values]
-            return f"({op_s.join(parts)})", "i64"
+            if len(node.values) == 1:
+                v, _ = self.emit_expr(node.values[0])
+                return f"((int64_t)(({v}) != 0))", "i64"
+            is_and = isinstance(node.op, ast.And)
+            bo_tmp = self._next_tmp("bo")
+            v0, _ = self.emit_expr(node.values[0])
+            self._emit(f"int64_t {bo_tmp} = (({v0}) != 0) ? 1 : 0;")
+            for v_node in node.values[1:]:
+                guard = bo_tmp if is_and else f"!{bo_tmp}"
+                self._emit(f"if ({guard}) {{")
+                self.indent += 1
+                vi, _ = self.emit_expr(v_node)
+                self._emit(f"{bo_tmp} = (({vi}) != 0) ? 1 : 0;")
+                self.indent -= 1
+                self._emit("}")
+            return bo_tmp, "i64"
 
         if isinstance(node, ast.Compare):
             op_map = {
@@ -909,6 +922,57 @@ class _NativeExprEmitter:
                 ast.NotEq: "!=",
             }
             if len(node.ops) == 1 and len(node.comparators) == 1:
+                # Fast exact integer divisibility: (a % b) == 0 / != 0 (or 0 == a % b).
+                # In both C and Python, (a % b == 0) iff b divides a (no sign-fixup needed).
+                if isinstance(node.ops[0], (ast.Eq, ast.NotEq)):
+                    mod_node: ast.BinOp | None = None
+                    if (
+                        isinstance(node.left, ast.BinOp)
+                        and isinstance(node.left.op, ast.Mod)
+                        and self._const_int_value(node.comparators[0]) == 0
+                    ):
+                        mod_node = node.left
+                    elif (
+                        isinstance(node.comparators[0], ast.BinOp)
+                        and isinstance(node.comparators[0].op, ast.Mod)
+                        and self._const_int_value(node.left) == 0
+                    ):
+                        mod_node = node.comparators[0]
+                    if (
+                        mod_node is not None
+                        and self._infer_expr_type(mod_node.left) == "i64"
+                        and self._infer_expr_type(mod_node.right) == "i64"
+                    ):
+                        lval, lt = self.emit_expr(mod_node.left)
+                        rval, rt = self.emit_expr(mod_node.right)
+                        cmp_s = "==" if isinstance(node.ops[0], ast.Eq) else "!="
+                        if lt == "i64" and rt == "i64":
+                            const_r = self._const_int_value(mod_node.right)
+                            if const_r is not None and -9223372036854775807 <= const_r <= 9223372036854775807:
+                                if const_r == 0:
+                                    self._emit("return DEOPT_NUMERIC;")
+                                    return "0", "i64"
+                                if 1 <= const_r <= (1 << 62) and (const_r & (const_r - 1)) == 0:
+                                    return f"((((int64_t)({lval})) & (int64_t){const_r - 1}LL) {cmp_s} 0)", "i64"
+                                if const_r == -1:
+                                    return ("1" if cmp_s == "==" else "0"), "i64"
+                                return f"((((int64_t)({lval})) % (int64_t){const_r}LL) {cmp_s} 0)", "i64"
+                            la = self._next_tmp("dva")
+                            rb = self._next_tmp("dvb")
+                            rem = self._next_tmp("dvr")
+                            self._emit(f"int64_t {la} = (int64_t)({lval}); int64_t {rb} = (int64_t)({rval});")
+                            self._emit(f"if (__builtin_expect({rb} == 0, 0)) return DEOPT_NUMERIC;")
+                            self._emit(
+                                f"int64_t {rem} = __builtin_expect(({la} | {rb}) >= 0, 1) ? (int64_t)((uint64_t){la} % (uint64_t){rb}) : _blitzpy_mod_zero_slow({la}, {rb});"
+                            )
+                            return f"({rem} {cmp_s} 0)", "i64"
+                        atmp = self._next_tmp("fma")
+                        btmp = self._next_tmp("fmb")
+                        self._emit(f"double {atmp} = (double)({lval}); double {btmp} = (double)({rval});")
+                        if self.tier == 2:
+                            self._emit(f"if (__builtin_expect({btmp} == 0.0, 0)) return DEOPT_NUMERIC;")
+                        return f"(fmod({atmp}, {btmp}) {cmp_s} 0.0)", "i64"
+
                 lval, _ = self.emit_expr(node.left)
                 rval, _ = self.emit_expr(node.comparators[0])
                 op_s = op_map[type(node.ops[0])]
@@ -1344,6 +1408,91 @@ class _NativeExprEmitter:
 
                 if self.parallel_slice_mode and not self._outer_loop_sliced and len(rargs) <= 2:
                     self._outer_loop_sliced = True
+                    if self.parallel_slice_mode == "work_steal":
+                        ps_start = self._next_tmp("ws_st")
+                        ws_margin = self._next_tmp("ws_mg")
+                        ws_span = self._next_tmp("ws_sp")
+                        ws_blk = self._next_tmp("ws_blk")
+                        ws_off = self._next_tmp("ws_off")
+                        ws_base = self._next_tmp("ws_base")
+                        ws_end = self._next_tmp("ws_end")
+                        self._emit(f"const int64_t {ps_start} = (int64_t)({start_c});")
+                        self._emit(f"const int64_t {ws_margin} = (int64_t)_par_nt * (int64_t)32LL + (int64_t)64LL;")
+                        self._emit(
+                            f"if (__builtin_expect({ps_start} > INT64_MAX - {ws_margin} || {stop_tmp} > INT64_MAX - {ws_margin}, 0)) return DEOPT_OVERFLOW;"
+                        )
+                        self._emit(f"if ({stop_tmp} > {ps_start}) {{")
+                        self.indent += 1
+                        self._emit(
+                            f"const unsigned __int128 {ws_span} = (unsigned __int128)((__int128){stop_tmp} - (__int128){ps_start});"
+                        )
+                        self._emit(
+                            f"if (__builtin_expect({ws_span} > (unsigned __int128)(INT64_MAX - {ws_margin}), 0)) return DEOPT_OVERFLOW;"
+                        )
+                        self._emit(
+                            f"const int64_t {ws_blk} = ({ws_span} >= (unsigned __int128)512ULL) ? (int64_t)32LL : (int64_t)2LL;"
+                        )
+                        self._emit("for (;;) {")
+                        self.indent += 1
+                        self._emit(
+                            f"const int64_t {ws_off} = atomic_fetch_add_explicit(_par_cursor, {ws_blk}, memory_order_relaxed);"
+                        )
+                        self._emit(f"if ((unsigned __int128){ws_off} >= {ws_span}) break;")
+                        self._emit(f"const int64_t {ws_base} = {ps_start} + {ws_off};")
+                        self._emit(f"int64_t {ws_end} = {ws_base} + {ws_blk};")
+                        self._emit(f"if ({ws_end} > {stop_tmp}) {ws_end} = {stop_tmp};")
+                        self._emit(f"for (int64_t {ivar} = {ws_base}; {ivar} < {ws_end}; {ivar}++) {{")
+                        self.indent += 1
+                        for s in stmt.body:
+                            self.emit_stmt(s)
+                        self.indent -= 1
+                        self._emit("}")
+                        self.indent -= 1
+                        self._emit("}")
+                        self.indent -= 1
+                        self._emit("}")
+                        _restore_loop_bounds()
+                        return
+                    if self.parallel_slice_mode == "block_cyclic":
+                        ps_start = self._next_tmp("ps_st")
+                        bc_mstep = self._next_tmp("bc_ms")
+                        bc_span = self._next_tmp("bc_sp")
+                        bc_blk = self._next_tmp("bc_blk")
+                        bc_step = self._next_tmp("bc_step")
+                        bc_base = self._next_tmp("bc_base")
+                        bc_end = self._next_tmp("bc_end")
+                        self._emit(f"const int64_t {ps_start} = (int64_t)({start_c});")
+                        self._emit(f"const int64_t {bc_mstep} = (int64_t)_par_nt * (int64_t)16LL;")
+                        self._emit(
+                            f"if (__builtin_expect({ps_start} > INT64_MAX - {bc_mstep} || {stop_tmp} > INT64_MAX - {bc_mstep}, 0)) return DEOPT_OVERFLOW;"
+                        )
+                        self._emit(f"if ({stop_tmp} > {ps_start}) {{")
+                        self.indent += 1
+                        self._emit(
+                            f"const unsigned __int128 {bc_span} = (unsigned __int128)((__int128){stop_tmp} - (__int128){ps_start});"
+                        )
+                        self._emit(
+                            f"const int64_t {bc_blk} = ({bc_span} >= (unsigned __int128)((int64_t)_par_nt * (int64_t)32LL)) ? (int64_t)16LL : (int64_t)2LL;"
+                        )
+                        self._emit(f"const int64_t {bc_step} = (int64_t)_par_nt * {bc_blk};")
+                        self._emit(
+                            f"for (int64_t {bc_base} = {ps_start} + (int64_t)_par_tid * {bc_blk}; {bc_base} < {stop_tmp}; {bc_base} += {bc_step}) {{"
+                        )
+                        self.indent += 1
+                        self._emit(f"int64_t {bc_end} = {bc_base} + {bc_blk};")
+                        self._emit(f"if ({bc_end} > {stop_tmp}) {bc_end} = {stop_tmp};")
+                        self._emit(f"for (int64_t {ivar} = {bc_base}; {ivar} < {bc_end}; {ivar}++) {{")
+                        self.indent += 1
+                        for s in stmt.body:
+                            self.emit_stmt(s)
+                        self.indent -= 1
+                        self._emit("}")
+                        self.indent -= 1
+                        self._emit("}")
+                        self.indent -= 1
+                        self._emit("}")
+                        _restore_loop_bounds()
+                        return
                     if self.parallel_slice_mode == "strided":
                         self._emit(
                             f"for (int64_t {ivar} = (int64_t)({start_c}) + (int64_t)_par_tid; {ivar} < {stop_tmp}; {ivar} += (int64_t)_par_nt) {{"
@@ -2762,10 +2911,141 @@ def _emit_tier3_wrapper_and_kernel(
     return kernel_code + extra_simd_code + "\n" + zerocopy_code + "\n" + "\n".join(w)
 
 
+def _emit_tier2_parallel_i64_kernel(
+    fn_node: ast.FunctionDef,
+    spec: TierSpec,
+    helper_names: set[str],
+    k_params: list[str],
+    outer_for_idx: int,
+    stmts: list[ast.stmt],
+    outer_for: ast.For,
+) -> str:
+    """Emit a multi-core pthread block-cyclic parallel Tier 2 checked i64 reduction kernel."""
+    params = [a.arg for a in fn_node.args.args]
+    param_decls = [(f"{_c_scalar_type(spec.param_types[p])} {p}", p) for p in params]
+
+    seq_emitter = _NativeExprEmitter(
+        tier=2,
+        param_types=spec.param_types,
+        return_type="i64",
+        helper_names=helper_names,
+        checked_overflow=True,
+        use_unpacked_buffers=False,
+        parallel_slice_mode=None,
+    )
+    for stmt in fn_node.body:
+        seq_emitter.emit_stmt(stmt)
+
+    slice_emitter = _NativeExprEmitter(
+        tier=2,
+        param_types=spec.param_types,
+        return_type="i64",
+        helper_names=helper_names,
+        checked_overflow=True,
+        use_unpacked_buffers=False,
+        parallel_slice_mode="work_steal",
+    )
+    for stmt in fn_node.body:
+        slice_emitter.emit_stmt(stmt)
+
+    # Pre-loop emitter to compute exact outer range bounds with full overflow checks
+    pre_emitter = _NativeExprEmitter(
+        tier=2,
+        param_types=spec.param_types,
+        return_type="i64",
+        helper_names=helper_names,
+        checked_overflow=True,
+        use_unpacked_buffers=False,
+        parallel_slice_mode=None,
+    )
+    for pre_s in stmts[:outer_for_idx]:
+        pre_emitter.emit_stmt(pre_s)
+    assert isinstance(outer_for.iter, ast.Call)
+    rargs = outer_for.iter.args
+    if len(rargs) == 1:
+        par_start_c = "((int64_t)0)"
+        par_stop_c, _ = pre_emitter.emit_expr(rargs[0])
+    else:
+        par_start_c, _ = pre_emitter.emit_expr(rargs[0])
+        par_stop_c, _ = pre_emitter.emit_expr(rargs[1])
+    pre_emitter._emit(f"const int64_t __par_start = (int64_t)({par_start_c});")
+    pre_emitter._emit(f"const int64_t __par_stop = (int64_t)({par_stop_c});")
+    for hname in sorted(pre_emitter.hoisted_scalars):
+        pre_emitter._emit(f"(void){hname};")
+
+    slice_params = ", ".join(
+        [d for d, _ in param_decls]
+        + ["int _par_tid", "int _par_nt", "_Atomic int64_t *_par_cursor", "int64_t *_out_val"]
+    )
+    struct_fields = "\n".join(f"    {d};" for d, _ in param_decls)
+    ctx_init = "\n".join(f"    ctx.{n} = {n};" for _, n in param_decls)
+    tramp_args = ", ".join(f"c->{n}" for _, n in param_decls)
+    seq_call_args = ", ".join([n for _, n in param_decls] + ["_out_val"])
+
+    return f"""
+static ExecStatus _tier2_kernel_seq({', '.join(k_params)}) {{
+{chr(10).join(_patch_deopt_frees(seq_emitter))}
+    return EXEC_OK;
+}}
+
+static ExecStatus _tier2_kernel_slice({slice_params}) {{
+    (void)_par_tid;
+{chr(10).join(_patch_deopt_frees(slice_emitter))}
+    return EXEC_OK;
+}}
+
+typedef struct {{
+{struct_fields}
+    _Atomic int64_t cursor;
+    int64_t partials[BLITZPY_MAX_THREADS];
+    ExecStatus statuses[BLITZPY_MAX_THREADS];
+}} _tier2_ParCtx;
+
+static void _tier2_trampoline(void *vctx, int tid, int nt) {{
+    _tier2_ParCtx *c = (_tier2_ParCtx *)vctx;
+    c->partials[tid] = 0;
+    c->statuses[tid] = _tier2_kernel_slice({tramp_args}, tid, nt, &c->cursor, &c->partials[tid]);
+}}
+
+static ExecStatus _tier2_kernel({', '.join(k_params)}) {{
+{chr(10).join(pre_emitter.render_lines())}
+    const int64_t __par_margin = (int64_t)(BLITZPY_MAX_THREADS * 32 + 64);
+    if (__par_stop <= __par_start ||
+        __par_start > INT64_MAX - __par_margin ||
+        __par_stop > INT64_MAX - __par_margin) {{
+        return _tier2_kernel_seq({seq_call_args});
+    }}
+    const unsigned __int128 __par_span = (unsigned __int128)((__int128)__par_stop - (__int128)__par_start);
+    if (__par_span < (unsigned __int128)48ULL ||
+        __par_span > (unsigned __int128)(INT64_MAX - __par_margin)) {{
+        return _tier2_kernel_seq({seq_call_args});
+    }}
+    _tier2_ParCtx ctx;
+{ctx_init}
+    atomic_init(&ctx.cursor, (int64_t)0);
+    int req_nt = (__par_span < (unsigned __int128)256ULL) ? 8 : BLITZPY_MAX_THREADS;
+    int nt = 1;
+    Py_BEGIN_ALLOW_THREADS
+    nt = _blitzpy_pool_run(_tier2_trampoline, &ctx, req_nt);
+    Py_END_ALLOW_THREADS
+    BLITZPY_STAT_INC(_stat_parallel_hits);
+    int64_t _acc = 0;
+    for (int _t = 0; _t < nt; _t++) {{
+        if (ctx.statuses[_t] != EXEC_OK) return ctx.statuses[_t];
+        if (__builtin_add_overflow(_acc, ctx.partials[_t], &_acc)) return DEOPT_OVERFLOW;
+    }}
+    *_out_val = _acc;
+    return EXEC_OK;
+}}
+"""
+
+
 def _emit_tier2_gated(
     fn_node: ast.FunctionDef,
     spec: TierSpec,
     helper_names: set[str],
+    loop_depth: int = 1,
+    parallel_reduction_var: str | None = None,
 ) -> str:
     """Emit Tier 2: gated speculative C function with exact-type & overflow guards."""
     params = [a.arg for a in fn_node.args.args]
@@ -2789,22 +3069,47 @@ def _emit_tier2_gated(
     else:
         k_params.append(f"{ret_c} *_out_val")
 
-    emitter = _NativeExprEmitter(
-        tier=2,
-        param_types=spec.param_types,
-        return_type=spec.return_type,
-        helper_names=helper_names,
-        checked_overflow=True,  # Always check int64 overflow in Tier 2!
-        use_unpacked_buffers=False,  # Per-element guarded access!
-    )
-    for stmt in fn_node.body:
-        emitter.emit_stmt(stmt)
+    kernel_code: str | None = None
+    if (
+        parallel_reduction_var is not None
+        and spec.return_type == "i64"
+        and loop_depth >= 2
+        and all(spec.param_types[p] in ("i64", "f64") for p in params)
+    ):
+        stmts = [
+            s
+            for s in fn_node.body
+            if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant) and isinstance(s.value.value, str))
+        ]
+        outer_matches = [(idx, s) for idx, s in enumerate(stmts) if isinstance(s, ast.For)]
+        if len(outer_matches) == 1:
+            of_idx, of_node = outer_matches[0]
+            if (
+                isinstance(of_node.iter, ast.Call)
+                and _NativeExprEmitter._call_name(of_node.iter) == "range"
+                and len(of_node.iter.args) in (1, 2)
+            ):
+                kernel_code = _emit_tier2_parallel_i64_kernel(
+                    fn_node, spec, helper_names, k_params, of_idx, stmts, of_node
+                )
 
-    kernel_code = (
-        f"static ExecStatus _tier2_kernel({', '.join(k_params)}) {{\n"
-        + "\n".join(_patch_deopt_frees(emitter))
-        + "\n    return EXEC_OK;\n}\n"
-    )
+    if kernel_code is None:
+        emitter = _NativeExprEmitter(
+            tier=2,
+            param_types=spec.param_types,
+            return_type=spec.return_type,
+            helper_names=helper_names,
+            checked_overflow=True,  # Always check int64 overflow in Tier 2!
+            use_unpacked_buffers=False,  # Per-element guarded access!
+        )
+        for stmt in fn_node.body:
+            emitter.emit_stmt(stmt)
+
+        kernel_code = (
+            f"static ExecStatus _tier2_kernel({', '.join(k_params)}) {{\n"
+            + "\n".join(_patch_deopt_frees(emitter))
+            + "\n    return EXEC_OK;\n}\n"
+        )
 
     w: list[str] = []
     w.append("static ExecStatus _tier2_entry(PyObject *const *args, Py_ssize_t nargs, PyObject **out_obj) {")
@@ -3418,6 +3723,19 @@ def generate_c_extension(
     t2 = plan.tiers.get(2)
     t3 = plan.tiers.get(3)
 
+    max_pool_threads = (
+        16
+        if (
+            t2
+            and t2.enabled
+            and facts.parallel_reduction_var is not None
+            and t2.return_type == "i64"
+            and facts.loop_depth >= 2
+            and all(t in ("i64", "f64") for t in t2.param_types.values())
+        )
+        else 8
+    )
+
     sections: list[str] = []
     sections.append(f"""/* Auto-generated by blitzpy
  * Function: {facts.name}
@@ -3432,8 +3750,11 @@ def generate_c_extension(
 #include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
-#define BLITZPY_MAX_THREADS 8
+#define BLITZPY_MAX_THREADS {max_pool_threads}
 #define BLITZPY_STAT_INC(v) atomic_fetch_add_explicit(&(v), (uint64_t)1, memory_order_relaxed)
 #define BLITZPY_STAT_LOAD(v) atomic_load_explicit(&(v), memory_order_relaxed)
 #define BLITZPY_STAT_ZERO(v) atomic_store_explicit(&(v), (uint64_t)0, memory_order_relaxed)
@@ -3563,8 +3884,13 @@ static int _blitzpy_pool_run(_blitzpy_work_fn fn, void *ctx, int nt) {{
     if (nt > BLITZPY_MAX_THREADS) nt = BLITZPY_MAX_THREADS;
     pthread_mutex_lock(&_par_dispatch_mu);
     if (!_par_inited) {{
+        int max_workers = BLITZPY_MAX_THREADS;
+#ifdef _SC_NPROCESSORS_ONLN
+        long _ncpu = sysconf(_SC_NPROCESSORS_ONLN);
+        if (_ncpu >= 1 && _ncpu < max_workers) max_workers = (int)_ncpu;
+#endif
         int spawned = 0;
-        for (int i = 1; i < BLITZPY_MAX_THREADS; i++) {{
+        for (int i = 1; i < max_workers; i++) {{
             pthread_t th;
             if (pthread_create(&th, NULL, _blitzpy_worker_loop, (void *)(intptr_t)(spawned + 1)) == 0) {{
                 pthread_detach(th);
@@ -3611,6 +3937,11 @@ static int _blitzpy_pool_run(_blitzpy_work_fn fn, void *ctx, int nt) {{
         sections.append(f"static PyObject *_py_helper_{hname} = NULL;")
 
     sections.append("""
+static __attribute__((noinline, cold)) int64_t _blitzpy_mod_zero_slow(int64_t a, int64_t b) {
+    if (a == INT64_MIN && b == -1) return 0;
+    return a % b;
+}
+
 static __attribute__((noinline, cold)) ExecStatus _blitzpy_unbox_f64_slow(PyObject *obj, double *out) {
     if (PyFloat_CheckExact(obj)) {
         *out = PyFloat_AS_DOUBLE(obj);
@@ -3708,7 +4039,15 @@ static int _canary_values_match(PyObject *a, PyObject *b, double rtol) {
 
     # Emit Tier 2 (Gated Speculative)
     if t2 and t2.enabled:
-        sections.append(_emit_tier2_gated(fn_node, t2, helper_names))
+        sections.append(
+            _emit_tier2_gated(
+                fn_node,
+                t2,
+                helper_names,
+                loop_depth=facts.loop_depth,
+                parallel_reduction_var=facts.parallel_reduction_var,
+            )
+        )
     else:
         sections.append(
             "static ExecStatus _tier2_entry(PyObject *const *args, Py_ssize_t nargs, PyObject **out_obj) { return DEOPT_TYPE; }\n"
