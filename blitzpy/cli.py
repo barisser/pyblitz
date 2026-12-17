@@ -5,7 +5,9 @@ from __future__ import annotations
 import argparse
 from array import array
 import json
+import os
 from pathlib import Path
+import tempfile
 import time
 from typing import Any
 
@@ -41,6 +43,17 @@ def _fmt_speedup(base: float, val: float | None) -> str:
     return f"{base / val:6.1f}x"
 
 
+def _default_cache_dir() -> Path:
+    """Resolve a writable cache directory without writing into installed site-packages."""
+    env_dir = os.environ.get("BLITZPY_CACHE_DIR")
+    if env_dir:
+        return Path(env_dir).expanduser()
+    cwd_cache = Path.cwd() / ".blitzpy_cache"
+    if os.access(Path.cwd(), os.W_OK):
+        return cwd_cache
+    return Path(tempfile.gettempdir()) / "blitzpy_cache"
+
+
 def run_bench(
     provider: str = "offline",
     model: str | None = None,
@@ -48,7 +61,7 @@ def run_bench(
     rebuild: bool = False,
     show_c: str | None = None,
 ) -> int:
-    cache_dir = Path(__file__).resolve().parent.parent / ".blitzpy_cache"
+    cache_dir = _default_cache_dir()
     compiler = SpeculativeCompiler(
         provider=provider,
         model=model,
@@ -222,7 +235,7 @@ def run_script_cli(
     compare_cpython: bool = True,
     rebuild: bool = False,
 ) -> int:
-    cache_dir = Path(__file__).resolve().parent.parent / ".blitzpy_cache"
+    cache_dir = _default_cache_dir()
     res = run_python_script(
         script_path=script_path,
         provider=provider,
@@ -311,6 +324,11 @@ def main(argv: list[str] | None = None) -> int:
     p_build.add_argument("--provider", choices=["offline", "gemini", "openai", "ollama"], default="offline")
     p_build.add_argument("--model", default=None)
     p_build.add_argument("--trust-elide-entry-gates", action="store_true")
+    p_build.add_argument(
+        "--portable",
+        action="store_true",
+        help="Omit local build-machine pythonpath_hints from manifest.json for relocatable deployments",
+    )
 
     # blitzpy run <script.py>
     p_run = sub.add_parser("run", help="Compile (cached) and execute a Python script with live telemetry")
@@ -358,6 +376,7 @@ def main(argv: list[str] | None = None) -> int:
             model=args.model,
             default_canary_interval=args.canary,
             trust_elide_entry_gates=args.trust_elide_entry_gates,
+            portable=args.portable,
         )
         kind = "DROP-IN PYTHON MODULE" if res.as_module else "STANDALONE AOT ARTIFACT"
         print("=" * 94)

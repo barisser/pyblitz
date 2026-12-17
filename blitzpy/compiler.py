@@ -12,9 +12,9 @@ from typing import Any, Callable
 from .ai_planner import create_planner
 from .c_codegen import build_tier3_kernel_signature
 from .models import CompiledFunction
-from .native_builder import build_native_extension
+from .native_builder import build_native_extension, load_built_extension
 from .static_analyzer import analyze_function
-from .verifier import TestCase, verify_compiled_function
+from .verifier import TestCase, probe_so_in_subprocess, verify_compiled_function
 
 
 class SpeculativeCompiler:
@@ -86,18 +86,43 @@ class SpeculativeCompiler:
                 t3.custom_c_body = c_body
                 t3.enabled = True
                 try:
-                    compiled = build_native_extension(
+                    built = build_native_extension(
                         fn=fn,
                         facts=facts,
                         plan=plan,
                         cache_dir=self.cache_dir,
                         helper_functions=helpers,
                         rebuild=True,
+                        load=False,
                     )
                 except RuntimeError as compile_err:
                     feedback = f"clang compilation error:\n{compile_err}"
                     t3.custom_c_body = None
                     continue
+
+                # Crash-isolated subprocess probe before loading untrusted synthesized C into parent process
+                assert built.so_path is not None and built.c_source is not None
+                probe_ok, crash_detail = probe_so_in_subprocess(
+                    so_path=built.so_path,
+                    facts=facts,
+                    plan=plan,
+                    test_cases=test_cases,
+                )
+                if not probe_ok:
+                    feedback = f"Crash/hang in isolated Tier 3 probe:\n{crash_detail}"
+                    t3.custom_c_body = None
+                    continue
+
+                compiled = load_built_extension(
+                    fn=fn,
+                    facts=facts,
+                    plan=plan,
+                    so_path=built.so_path,
+                    c_source=built.c_source,
+                    helper_functions=helpers,
+                    compile_time_ms=built.compile_time_ms,
+                    from_cache=built.from_cache,
+                )
 
                 if test_cases:
                     report = verify_compiled_function(compiled, test_cases)

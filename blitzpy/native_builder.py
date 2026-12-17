@@ -64,6 +64,37 @@ def _safe_unlink(path: Path) -> None:
         pass
 
 
+def load_built_extension(
+    fn: Callable[..., object],
+    facts: FunctionStaticFacts,
+    plan: CompilationPlan,
+    so_path: str | Path,
+    c_source: str,
+    helper_functions: dict[str, Callable[..., object]] | None = None,
+    compile_time_ms: float = 0.0,
+    from_cache: bool = False,
+) -> CompiledFunction:
+    """Load an already-compiled native .so extension into the current process."""
+    so_p = Path(so_path)
+    ext_suffix = sysconfig.get_config_var("EXT_SUFFIX") or ".so"
+    module_name = so_p.name[: -len(ext_suffix)] if so_p.name.endswith(ext_suffix) else so_p.stem
+    with _LOAD_LOCK:
+        native_mod = _load_extension(module_name, so_p)
+        native_mod.register_fallbacks(fn, helper_functions or {})
+    return CompiledFunction(
+        name=facts.name,
+        original_fn=fn,
+        facts=facts,
+        plan=plan,
+        native_module=native_mod,
+        native_callable=native_mod.call,
+        so_path=str(so_p),
+        c_source=c_source,
+        compile_time_ms=round(compile_time_ms, 2),
+        from_cache=from_cache,
+    )
+
+
 def build_native_extension(
     fn: Callable[..., object],
     facts: FunctionStaticFacts,
@@ -71,6 +102,7 @@ def build_native_extension(
     cache_dir: Path,
     helper_functions: dict[str, Callable[..., object]] | None = None,
     rebuild: bool = False,
+    load: bool = True,
 ) -> CompiledFunction:
     """Compile a CompilationPlan into a cached native CPython .so extension (thread/process-safe)."""
     if plan.compile_decision != "compile":
@@ -168,20 +200,28 @@ def build_native_extension(
                 _safe_unlink(c_tmp)
                 _safe_unlink(so_tmp)
 
-    with _LOAD_LOCK:
-        native_mod = _load_extension(module_name, so_path)
-        native_mod.register_fallbacks(fn, helper_functions or {})
+    if not load:
+        return CompiledFunction(
+            name=facts.name,
+            original_fn=fn,
+            facts=facts,
+            plan=plan,
+            native_module=None,
+            native_callable=None,
+            so_path=str(so_path),
+            c_source=c_source,
+            compile_time_ms=round(compile_ms, 2),
+            from_cache=from_cache,
+        )
 
-    return CompiledFunction(
-        name=facts.name,
-        original_fn=fn,
+    return load_built_extension(
+        fn=fn,
         facts=facts,
         plan=plan,
-        native_module=native_mod,
-        native_callable=native_mod.call,
-        so_path=str(so_path),
+        so_path=so_path,
         c_source=c_source,
-        compile_time_ms=round(compile_ms, 2),
+        helper_functions=helper_functions,
+        compile_time_ms=compile_ms,
         from_cache=from_cache,
     )
 

@@ -143,7 +143,7 @@ if _sha256_file(_ORIG_PATH) != __blitzpy_manifest__["source_sha256"]:
     raise RuntimeError("blitzpy artifact integrity error: _original.py SHA-256 mismatch!")
 
 for _hint in __blitzpy_manifest__.get("pythonpath_hints", []):
-    if _hint and _hint not in sys.path:
+    if _hint and os.path.isdir(_hint) and _hint not in sys.path:
         sys.path.insert(0, _hint)
 
 _orig_source = _ORIG_PATH.read_text(encoding="utf-8")
@@ -289,7 +289,7 @@ def run_artifact(canary_interval: int | None = None, show_stats: bool = True) ->
     disable_native = _env_truthy("BLITZPY_DISABLE_NATIVE")
 
     for extra in manifest.get("pythonpath_hints", []):
-        if extra and extra not in sys.path:
+        if extra and os.path.isdir(extra) and extra not in sys.path:
             sys.path.insert(0, extra)
 
     script_path = ARTIFACT_DIR / "original_script.py"
@@ -393,6 +393,7 @@ def build_aot_artifact(
     model: str | None = None,
     default_canary_interval: int = 0,
     trust_elide_entry_gates: bool = False,
+    portable: bool = False,
 ) -> ArtifactBuildResult:
     """Compile a Python file into a verified, SHA-256-sealed AOT artifact or drop-in Python module."""
     src_path = Path(script_path).resolve()
@@ -509,7 +510,7 @@ def build_aot_artifact(
         "platform": f"{platform.system()}-{platform.machine()}",
         "clang_version": _clang_version(),
         "default_canary_interval": default_canary_interval,
-        "pythonpath_hints": [pkg_root],
+        "pythonpath_hints": [] if portable else [pkg_root],
         "functions": manifest_functions,
     }
 

@@ -35,6 +35,118 @@ def _c_scalar_type(t: str) -> str:
     return "double"
 
 
+def _collect_len_aliases(fn_node: ast.FunctionDef, container_params: set[str]) -> dict[str, str]:
+    """Find local variables assigned `len(p)` once and never reassigned anywhere in `fn_node`."""
+    write_counts: dict[str, int] = {}
+    len_candidates: dict[str, str] = {}
+
+    for node in ast.walk(fn_node):
+        if isinstance(node, ast.Assign):
+            for tgt in node.targets:
+                for sub in ast.walk(tgt):
+                    if isinstance(sub, ast.Name):
+                        write_counts[sub.id] = write_counts.get(sub.id, 0) + 1
+            if (
+                len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name)
+                and isinstance(node.value, ast.Call)
+                and isinstance(node.value.func, ast.Name)
+                and node.value.func.id == "len"
+                and len(node.value.args) == 1
+                and isinstance(node.value.args[0], ast.Name)
+                and node.value.args[0].id in container_params
+            ):
+                len_candidates[node.targets[0].id] = node.value.args[0].id
+        elif isinstance(node, ast.AugAssign):
+            if isinstance(node.target, ast.Name):
+                write_counts[node.target.id] = write_counts.get(node.target.id, 0) + 1
+        elif isinstance(node, ast.For):
+            for sub in ast.walk(node.target):
+                if isinstance(sub, ast.Name):
+                    write_counts[sub.id] = write_counts.get(sub.id, 0) + 1
+
+    return {
+        var: p
+        for var, p in len_candidates.items()
+        if write_counts.get(var, 0) == 1 and var not in container_params
+    }
+
+
+def _resolve_bound_container(
+    stop_expr: ast.expr,
+    container_params: set[str],
+    len_aliases: dict[str, str],
+) -> str | None:
+    if (
+        isinstance(stop_expr, ast.Call)
+        and isinstance(stop_expr.func, ast.Name)
+        and stop_expr.func.id == "len"
+        and len(stop_expr.args) == 1
+        and isinstance(stop_expr.args[0], ast.Name)
+        and stop_expr.args[0].id in container_params
+    ):
+        return stop_expr.args[0].id
+    if isinstance(stop_expr, ast.Name) and stop_expr.id in len_aliases:
+        return len_aliases[stop_expr.id]
+    return None
+
+
+def _collect_coindexed_length_guards(
+    fn_node: ast.FunctionDef,
+    list_params: list[str],
+) -> tuple[dict[str, str], list[tuple[str, str]]]:
+    """Return (len_aliases, required `(other_param, bound_param)` pairs needing `_len_other >= _len_bound`).
+
+    Instead of forcing all list parameters to have identical lengths (which breaks unequal-length
+    kernels like 1D convolution or polynomial evaluation), we only hoist `_len_other >= _len_bound`
+    when `other_param[ivar]` is indexed by a `range(..., len(bound_param))` loop variable `ivar`.
+    """
+    container_set = set(list_params)
+    len_aliases = _collect_len_aliases(fn_node, container_set)
+    required: set[tuple[str, str]] = set()
+
+    def _walk_stmts(stmts: list[ast.stmt], active_bounds: dict[str, str]) -> None:
+        for stmt in stmts:
+            if isinstance(stmt, ast.For):
+                new_bounds = dict(active_bounds)
+                if (
+                    isinstance(stmt.target, ast.Name)
+                    and isinstance(stmt.iter, ast.Call)
+                    and isinstance(stmt.iter.func, ast.Name)
+                    and stmt.iter.func.id == "range"
+                    and len(stmt.iter.args) in (1, 2)
+                ):
+                    rargs = stmt.iter.args
+                    stop_expr = rargs[0] if len(rargs) == 1 else rargs[1]
+                    bound_p = _resolve_bound_container(stop_expr, container_set, len_aliases)
+                    if bound_p is not None:
+                        new_bounds[stmt.target.id] = bound_p
+                _walk_stmts(stmt.body, new_bounds)
+                _walk_stmts(stmt.orelse, active_bounds)
+            elif isinstance(stmt, ast.While):
+                _walk_stmts(stmt.body, active_bounds)
+                _walk_stmts(stmt.orelse, active_bounds)
+            elif isinstance(stmt, ast.If):
+                _walk_stmts(stmt.body, active_bounds)
+                _walk_stmts(stmt.orelse, active_bounds)
+            else:
+                if active_bounds:
+                    for sub in ast.walk(stmt):
+                        if (
+                            isinstance(sub, ast.Subscript)
+                            and isinstance(sub.value, ast.Name)
+                            and sub.value.id in container_set
+                            and isinstance(sub.slice, ast.Name)
+                            and sub.slice.id in active_bounds
+                        ):
+                            bound_p = active_bounds[sub.slice.id]
+                            if sub.value.id != bound_p:
+                                required.add((sub.value.id, bound_p))
+
+    _walk_stmts(fn_node.body, {})
+    return len_aliases, sorted(required)
+
+
 class _NativeExprEmitter:
     """Emits C expressions and statements for Tier 2 (checked) and Tier 3 (elided)."""
 
@@ -48,6 +160,8 @@ class _NativeExprEmitter:
         use_unpacked_buffers: bool,
         simd_pragmas: bool = False,
         parallel_slice_mode: str | None = None,
+        hoisted_len_ge: set[tuple[str, str]] | None = None,
+        len_aliases: dict[str, str] | None = None,
     ) -> None:
         self.tier = tier
         self.param_types = param_types
@@ -58,11 +172,14 @@ class _NativeExprEmitter:
         self.simd_pragmas = simd_pragmas
         self.parallel_slice_mode = parallel_slice_mode
         self._outer_loop_sliced = False
+        self.hoisted_len_ge: set[tuple[str, str]] = set(hoisted_len_ge or ())
+        self.len_aliases: dict[str, str] = dict(len_aliases or {})
 
         self.var_types: dict[str, str] = {}
         self.hoisted_scalars: dict[str, str] = {}  # local scalar name -> c_type
         self.local_list_vars: dict[str, str] = {}  # var -> elem_type ("f64" | "i64")
         self.nonneg_loop_vars: set[str] = set()
+        self.var_bound_list: dict[str, str] = {}  # loop var -> container param p where 0 <= var < _len_p
         self._active_bounded_mod_vars: dict[str, int] = {}  # var -> power-of-2 modulus M (0 <= var < M)
         self._active_proven_counters: set[str] = set()  # var names with proven overflow-free += K
         self.iter_dict_map: dict[str, tuple[str, str, list[str]]] = {}  # item_var -> (list_param, idx_var, keys)
@@ -434,6 +551,7 @@ class _NativeExprEmitter:
             return False
 
         # Emit RHS as a pure expression over `_buf_<p>[<ivar>]` via a temporary sub-emitter
+        # (bounds checks are hoisted right below at lines 572-573 for every `p in list_params`).
         sub_em = _NativeExprEmitter(
             tier=3,
             param_types=self.param_types,
@@ -441,9 +559,11 @@ class _NativeExprEmitter:
             helper_names=self.helper_names,
             checked_overflow=False,
             use_unpacked_buffers=True,
+            hoisted_len_ge={(p, list_params[0]) for p in list_params[1:]},
         )
         sub_em.var_types.update(self.var_types)
         sub_em.nonneg_loop_vars.add(ivar)
+        sub_em.var_bound_list[ivar] = list_params[0]
         try:
             rhs_tpl, _ = sub_em.emit_expr(s0.value)
         except Exception:
@@ -529,6 +649,15 @@ class _NativeExprEmitter:
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
             return self._is_known_nonneg_index(node.left) and self._is_known_nonneg_index(node.right)
         return False
+
+    def _is_proven_in_bounds(self, container_var: str, node: ast.expr) -> bool:
+        """True iff `node` is statically proven to satisfy `0 <= node < _len_{container_var}`."""
+        if not isinstance(node, ast.Name) or node.id not in self.nonneg_loop_vars:
+            return False
+        bound_p = self.var_bound_list.get(node.id)
+        if bound_p is None:
+            return False
+        return bound_p == container_var or (container_var, bound_p) in self.hoisted_len_ge
 
     def _next_tmp(self, prefix: str = "t") -> str:
         self.tmp_counter += 1
@@ -839,36 +968,46 @@ class _NativeExprEmitter:
                 pt = self.var_types.get(var, "")
                 idx_expr, _ = self.emit_expr(node.slice)
                 known_nonneg = self._is_known_nonneg_index(node.slice)
+                proven_in_bounds = self._is_proven_in_bounds(var, node.slice)
                 if pt in ("bytes", "ascii_str"):
-                    if self.tier == 3 and known_nonneg:
+                    if self.tier == 3 and proven_in_bounds:
                         return f"((int64_t)_buf_{var}[{idx_expr}])", "i64"
                     idx_tmp = self._next_tmp("idx")
                     self._emit(f"Py_ssize_t {idx_tmp} = (Py_ssize_t)({idx_expr});")
-                    self._emit(f"if (__builtin_expect({idx_tmp} < 0, 0)) {idx_tmp} += _len_{var};")
-                    self._emit(f"if (__builtin_expect({idx_tmp} < 0 || {idx_tmp} >= _len_{var}, 0)) return DEOPT_LENGTH;")
+                    if known_nonneg:
+                        self._emit(f"if (__builtin_expect((size_t){idx_tmp} >= (size_t)_len_{var}, 0)) return DEOPT_LENGTH;")
+                    else:
+                        self._emit(f"if (__builtin_expect({idx_tmp} < 0, 0)) {idx_tmp} += _len_{var};")
+                        self._emit(f"if (__builtin_expect({idx_tmp} < 0 || {idx_tmp} >= _len_{var}, 0)) return DEOPT_LENGTH;")
                     return f"((int64_t)_buf_{var}[{idx_tmp}])", "i64"
                 if pt in ("list[f64]", "list[i64]"):
                     elem_t = "f64" if pt == "list[f64]" else "i64"
                     if self.use_unpacked_buffers:
                         # Tier 3 (loop_depth >= 2 or zero-copy): direct contiguous restrict pointer access!
-                        if known_nonneg:
+                        if proven_in_bounds:
                             return f"_buf_{var}[{idx_expr}]", elem_t
                         idx_tmp = self._next_tmp("idx")
                         self._emit(f"Py_ssize_t {idx_tmp} = (Py_ssize_t)({idx_expr});")
-                        self._emit(f"if (__builtin_expect({idx_tmp} < 0, 0)) {idx_tmp} += _len_{var};")
-                        self._emit(f"if (__builtin_expect({idx_tmp} < 0 || {idx_tmp} >= _len_{var}, 0)) return DEOPT_LENGTH;")
+                        if known_nonneg:
+                            self._emit(f"if (__builtin_expect((size_t){idx_tmp} >= (size_t)_len_{var}, 0)) return DEOPT_LENGTH;")
+                        else:
+                            self._emit(f"if (__builtin_expect({idx_tmp} < 0, 0)) {idx_tmp} += _len_{var};")
+                            self._emit(f"if (__builtin_expect({idx_tmp} < 0 || {idx_tmp} >= _len_{var}, 0)) return DEOPT_LENGTH;")
                         return f"_buf_{var}[{idx_tmp}]", elem_t
                     elif self.tier == 3:
-                        # Tier 3 (loop_depth == 1): streaming fast path (zero malloc, elides bounds checks when non-neg)
+                        # Tier 3 (loop_depth == 1): streaming fast path (zero malloc, elides bounds checks when proven)
                         tmp_item = self._next_tmp("item")
                         tmp_v = self._next_tmp("val")
-                        if known_nonneg:
+                        if proven_in_bounds:
                             self._emit(f"PyObject *{tmp_item} = PyList_GET_ITEM({var}, (Py_ssize_t)({idx_expr}));")
                         else:
                             idx_tmp = self._next_tmp("idx")
                             self._emit(f"Py_ssize_t {idx_tmp} = (Py_ssize_t)({idx_expr});")
-                            self._emit(f"if (__builtin_expect({idx_tmp} < 0, 0)) {idx_tmp} += _len_{var};")
-                            self._emit(f"if (__builtin_expect({idx_tmp} < 0 || {idx_tmp} >= _len_{var}, 0)) return DEOPT_LENGTH;")
+                            if known_nonneg:
+                                self._emit(f"if (__builtin_expect((size_t){idx_tmp} >= (size_t)_len_{var}, 0)) return DEOPT_LENGTH;")
+                            else:
+                                self._emit(f"if (__builtin_expect({idx_tmp} < 0, 0)) {idx_tmp} += _len_{var};")
+                                self._emit(f"if (__builtin_expect({idx_tmp} < 0 || {idx_tmp} >= _len_{var}, 0)) return DEOPT_LENGTH;")
                             self._emit(f"PyObject *{tmp_item} = PyList_GET_ITEM({var}, {idx_tmp});")
                         if elem_t == "f64":
                             self._emit(f"double {tmp_v};")
@@ -1177,10 +1316,31 @@ class _NativeExprEmitter:
                 self.var_types[ivar] = "i64"
                 self._emit(f"const int64_t {stop_tmp} = (int64_t)({stop_c});")
                 added_nonneg = False
+                prev_bound_entry = self.var_bound_list.get(ivar)
                 if start_known_nonneg and const_step is not None and const_step > 0:
                     if ivar not in self.nonneg_loop_vars:
                         self.nonneg_loop_vars.add(ivar)
                         added_nonneg = True
+                    stop_ast = rargs[0] if len(rargs) == 1 else rargs[1]
+                    container_params = {
+                        p for p, t in self.param_types.items()
+                        if t in ("list[f64]", "list[i64]", "bytes", "ascii_str")
+                    }
+                    bound_p = _resolve_bound_container(stop_ast, container_params, self.len_aliases)
+                    if bound_p is not None:
+                        self.var_bound_list[ivar] = bound_p
+                    else:
+                        self.var_bound_list.pop(ivar, None)
+                else:
+                    self.var_bound_list.pop(ivar, None)
+
+                def _restore_loop_bounds() -> None:
+                    if added_nonneg:
+                        self.nonneg_loop_vars.discard(ivar)
+                    if prev_bound_entry is None:
+                        self.var_bound_list.pop(ivar, None)
+                    else:
+                        self.var_bound_list[ivar] = prev_bound_entry
 
                 if self.parallel_slice_mode and not self._outer_loop_sliced and len(rargs) <= 2:
                     self._outer_loop_sliced = True
@@ -1200,8 +1360,7 @@ class _NativeExprEmitter:
                     if const_step is not None:
                         if const_step == 0:
                             self._emit("return DEOPT_NUMERIC;")
-                            if added_nonneg:
-                                self.nonneg_loop_vars.discard(ivar)
+                            _restore_loop_bounds()
                             return
                         cmp_op = "<" if const_step > 0 else ">"
                         if self.simd_pragmas:
@@ -1220,14 +1379,12 @@ class _NativeExprEmitter:
                     # Optimization 3: 4-way unrolled guard-coalesced + prefetched Tier 3 boxed list[float] reduction
                     start_is_zero = (len(rargs) == 1) or (len(rargs) == 2 and self._const_int_value(rargs[0]) == 0)
                     if self._try_emit_tier3_unrolled4_list_reduction(stmt, ivar, start_is_zero, stop_tmp):
-                        if added_nonneg:
-                            self.nonneg_loop_vars.discard(ivar)
+                        _restore_loop_bounds()
                         return
 
                     # Optimization 2A: Entry-hoisted __int128 interval proof for sum-of-squares / linear range loops
                     if self.checked_overflow and self._try_emit_int128_proven_range_loop(stmt, ivar, start_c, stop_tmp):
-                        if added_nonneg:
-                            self.nonneg_loop_vars.discard(ivar)
+                        _restore_loop_bounds()
                         return
 
                     # Optimization 2B: Bounded power-of-2 modulo strength reduction + proven loop counters
@@ -1274,8 +1431,7 @@ class _NativeExprEmitter:
                             self._emit("}")
                             self.indent -= 1
                             self._emit("}")
-                            if added_nonneg:
-                                self.nonneg_loop_vars.discard(ivar)
+                            _restore_loop_bounds()
                             return
 
                     if self.simd_pragmas:
@@ -1288,8 +1444,7 @@ class _NativeExprEmitter:
                     self.emit_stmt(s)
                 self.indent -= 1
                 self._emit("}")
-                if added_nonneg:
-                    self.nonneg_loop_vars.discard(ivar)
+                _restore_loop_bounds()
                 return
 
             # Case 2: for item in container
@@ -2206,10 +2361,15 @@ def _emit_tier3_zerocopy_entry(
                 call_args.append(f"(const double *)_view_{p}_{k}.buf")
 
     list_params = [p for p, t in spec.param_types.items() if t.startswith("list[") and not _parse_dict_keys(t)]
-    if len(list_params) >= 2:
-        p0 = list_params[0]
-        for other in list_params[1:]:
-            w.append(f"    if (_len_{other} != _len_{p0}) {{ _st = DEOPT_LENGTH; goto zc_cleanup; }}")
+    if spec.custom_c_body:
+        if len(list_params) >= 2:
+            p0 = list_params[0]
+            for other in list_params[1:]:
+                w.append(f"    if (_len_{other} != _len_{p0}) {{ _st = DEOPT_LENGTH; goto zc_cleanup; }}")
+    else:
+        _, coindexed_pairs = _collect_coindexed_length_guards(fn_node, list_params)
+        for other, bound_p in coindexed_pairs:
+            w.append(f"    if (_len_{other} < _len_{bound_p}) {{ _st = DEOPT_LENGTH; goto zc_cleanup; }}")
 
     _append_kernel_call_and_box(
         w,
@@ -2274,6 +2434,12 @@ def _emit_parallel_simd_kernel(
 
     slice_mode = "strided" if loop_depth >= 2 else "chunked"
     threshold = 512 if loop_depth >= 2 else 131072
+    all_seq_params = [
+        p for p, t in spec.param_types.items()
+        if (t.startswith("list[") and not _parse_dict_keys(t)) or t in ("bytes", "ascii_str")
+    ]
+    len_aliases, coindexed_pairs = _collect_coindexed_length_guards(fn_node, all_seq_params)
+    hoisted_ge = set(coindexed_pairs)
 
     slice_emitter = _NativeExprEmitter(
         tier=3,
@@ -2284,6 +2450,8 @@ def _emit_parallel_simd_kernel(
         use_unpacked_buffers=True,
         simd_pragmas=True,
         parallel_slice_mode=slice_mode,
+        hoisted_len_ge=hoisted_ge,
+        len_aliases=len_aliases,
     )
     for stmt in fn_node.body:
         slice_emitter.emit_stmt(stmt)
@@ -2298,6 +2466,8 @@ def _emit_parallel_simd_kernel(
         use_unpacked_buffers=True,
         simd_pragmas=True,
         parallel_slice_mode=None,
+        hoisted_len_ge=hoisted_ge,
+        len_aliases=len_aliases,
     )
     for stmt in fn_node.body:
         seq_emitter.emit_stmt(stmt)
@@ -2376,6 +2546,12 @@ def _emit_tier3_wrapper_and_kernel(
     kernel_sig, use_unpacked = build_tier3_kernel_signature(fn_node, spec, loop_depth)
     can_parallel = bool(parallel_reduction_var and spec.return_type == "f64" and not spec.custom_c_body)
     fp_pragma = "    #pragma clang fp reassociate(on) contract(fast)\n" if spec.return_type == "f64" else ""
+    all_seq_params = [
+        p for p, t in spec.param_types.items()
+        if (t.startswith("list[") and not _parse_dict_keys(t)) or t in ("bytes", "ascii_str")
+    ]
+    len_aliases, coindexed_pairs = _collect_coindexed_length_guards(fn_node, all_seq_params)
+    hoisted_ge = set(coindexed_pairs)
 
     if spec.custom_c_body:
         indented = "\n".join("    " + ln for ln in spec.custom_c_body.strip().splitlines())
@@ -2393,6 +2569,8 @@ def _emit_tier3_wrapper_and_kernel(
             checked_overflow=False,  # Gate-elided inner loop!
             use_unpacked_buffers=use_unpacked,
             simd_pragmas=(use_unpacked and spec.return_type == "f64"),
+            hoisted_len_ge=hoisted_ge,
+            len_aliases=len_aliases,
         )
         for stmt in fn_node.body:
             emitter.emit_stmt(stmt)
@@ -2423,6 +2601,8 @@ def _emit_tier3_wrapper_and_kernel(
                 checked_overflow=False,
                 use_unpacked_buffers=True,
                 simd_pragmas=(spec.return_type == "f64"),
+                hoisted_len_ge=hoisted_ge,
+                len_aliases=len_aliases,
             )
             for stmt in fn_node.body:
                 simd_emitter.emit_stmt(stmt)
@@ -2554,12 +2734,16 @@ def _emit_tier3_wrapper_and_kernel(
             for k in dict_keys:
                 call_args.append(f"_soa_{p}_{k}")
 
-    # Length compatibility check hoisted once before inner loop
+    # Hoisted length compatibility checks only for co-indexed container pairs
     list_params = [p for p, t in spec.param_types.items() if t.startswith("list[") and not _parse_dict_keys(t)]
-    if len(list_params) >= 2:
-        p0 = list_params[0]
-        for other in list_params[1:]:
-            w.append(f"    if (_len_{other} != _len_{p0}) {{ _st = DEOPT_LENGTH; goto t3_cleanup; }}")
+    if spec.custom_c_body:
+        if len(list_params) >= 2:
+            p0 = list_params[0]
+            for other in list_params[1:]:
+                w.append(f"    if (_len_{other} != _len_{p0}) {{ _st = DEOPT_LENGTH; goto t3_cleanup; }}")
+    else:
+        for other, bound_p in coindexed_pairs:
+            w.append(f"    if (_len_{other} < _len_{bound_p}) {{ _st = DEOPT_LENGTH; goto t3_cleanup; }}")
 
     _append_kernel_call_and_box(
         w,
@@ -2837,6 +3021,7 @@ def _emit_tier1_atomic_inplace(
             body_em.var_types.update(pre_em.var_types)
             body_em.var_types[ivar] = "i64"
             body_em.nonneg_loop_vars.add(ivar)
+            body_em.var_bound_list[ivar] = target_param
             for b_idx, b_stmt in enumerate(for_stmt.body):
                 if b_idx == mut_idx:
                     rhs_val, _ = body_em.emit_expr(mut_rhs)
@@ -2884,10 +3069,56 @@ def _emit_tier1_atomic_inplace(
         return _rewrite_deopts(ret_code, "atomic_generic_fallback")
 
     w: list[str] = []
+    if fast_ok:
+        w.append("""
+static _Thread_local double *_blitzpy_tls_f64_buf = NULL;
+static _Thread_local Py_ssize_t _blitzpy_tls_f64_cap = 0;
+static _Thread_local PyObject **_blitzpy_tls_obj_buf = NULL;
+static _Thread_local Py_ssize_t _blitzpy_tls_obj_cap = 0;
+
+static inline double *_blitzpy_acquire_tls_f64(Py_ssize_t n, int *is_heap_temp) {
+    if (n <= 0) { *is_heap_temp = 0; return NULL; }
+    if (__builtin_expect(n <= (1 << 20), 1)) {
+        if (__builtin_expect(n > _blitzpy_tls_f64_cap, 0)) {
+            Py_ssize_t new_cap = _blitzpy_tls_f64_cap ? _blitzpy_tls_f64_cap : 1024;
+            while (new_cap < n) new_cap *= 2;
+            if (new_cap > (1 << 20)) new_cap = (1 << 20);
+            double *nb = (double *)realloc(_blitzpy_tls_f64_buf, (size_t)new_cap * sizeof(double));
+            if (!nb) return NULL;
+            _blitzpy_tls_f64_buf = nb;
+            _blitzpy_tls_f64_cap = new_cap;
+        }
+        *is_heap_temp = 0;
+        return _blitzpy_tls_f64_buf;
+    }
+    *is_heap_temp = 1;
+    return (double *)malloc((size_t)n * sizeof(double));
+}
+
+static inline PyObject **_blitzpy_acquire_tls_obj(Py_ssize_t n, int *is_heap_temp) {
+    if (n <= 0) { *is_heap_temp = 0; return NULL; }
+    if (__builtin_expect(n <= (1 << 20), 1)) {
+        if (__builtin_expect(n > _blitzpy_tls_obj_cap, 0)) {
+            Py_ssize_t new_cap = _blitzpy_tls_obj_cap ? _blitzpy_tls_obj_cap : 1024;
+            while (new_cap < n) new_cap *= 2;
+            if (new_cap > (1 << 20)) new_cap = (1 << 20);
+            PyObject **nb = (PyObject **)realloc(_blitzpy_tls_obj_buf, (size_t)new_cap * sizeof(PyObject *));
+            if (!nb) return NULL;
+            _blitzpy_tls_obj_buf = nb;
+            _blitzpy_tls_obj_cap = new_cap;
+        }
+        *is_heap_temp = 0;
+        return _blitzpy_tls_obj_buf;
+    }
+    *is_heap_temp = 1;
+    return (PyObject **)malloc((size_t)n * sizeof(PyObject *));
+}
+""")
     w.append("static ExecStatus _tier1_entry(PyObject *const *args, Py_ssize_t nargs, PyObject **out_obj) {")
     w.append(f"    if (nargs != {len(params)}) return DEOPT_TYPE;")
 
     if fast_ok:
+        can_vectorize_zc = not any("atomic_zc_deopt" in ln for ln in body_code_zc)
         w.append("    /* --- Two-Phase Atomic Validate-Then-Mutate Fast Path (Zero partial mutation on deopt) --- */")
         w.append("    {")
         w.append("        ExecStatus _deopt_st = DEOPT_TYPE;")
@@ -2905,9 +3136,9 @@ def _emit_tier1_atomic_inplace(
         # Fast Path B: Exact Python list (most common in boxed workloads)
         w.append("            if (__builtin_expect(PyList_CheckExact(_tgt_obj), 1)) {")
         w.append(f"                Py_ssize_t _len_{target_param} = PyList_GET_SIZE(_tgt_obj);")
-        w.append(f"                double _stack_tmp[256];")
-        w.append(f"                double *_tmp_buf = (_len_{target_param} <= 256) ? _stack_tmp : (double *)malloc((size_t)_len_{target_param} * sizeof(double));")
-        w.append("                if (!__builtin_expect(_tmp_buf != NULL, 1)) { PyErr_NoMemory(); return EXEC_PYERR; }")
+        w.append("                int _tmp_is_heap = 0;")
+        w.append(f"                double *_tmp_buf = _blitzpy_acquire_tls_f64(_len_{target_param}, &_tmp_is_heap);")
+        w.append(f"                if (__builtin_expect(_len_{target_param} > 0 && _tmp_buf == NULL, 0)) {{ PyErr_NoMemory(); return EXEC_PYERR; }}")
         for d in pre_decls:
             w.append("        " + d)
         for ln in _rewrite_deopts(pre_code, "atomic_list_deopt"):
@@ -2931,10 +3162,10 @@ def _emit_tier1_atomic_inplace(
         w.append(f"                    _tmp_buf[{ivar}] = _new_v;")
         w.append("                }")
         w.append("                /* Phase 2: Pre-allocate all PyFloats first, then infallibly commit */")
-        w.append("                PyObject *_stack_objs[256];")
-        w.append(f"                PyObject **_new_objs = (_len_{target_param} <= 256) ? _stack_objs : (PyObject **)malloc((size_t)_len_{target_param} * sizeof(PyObject *));")
-        w.append("                if (!__builtin_expect(_new_objs != NULL, 1)) {")
-        w.append("                    if (_tmp_buf != _stack_tmp) free(_tmp_buf);")
+        w.append("                int _objs_is_heap = 0;")
+        w.append(f"                PyObject **_new_objs = _blitzpy_acquire_tls_obj(_len_{target_param}, &_objs_is_heap);")
+        w.append(f"                if (__builtin_expect(_len_{target_param} > 0 && _new_objs == NULL, 0)) {{")
+        w.append("                    if (_tmp_is_heap) free(_tmp_buf);")
         w.append("                    PyErr_NoMemory();")
         w.append("                    return EXEC_PYERR;")
         w.append("                }")
@@ -2942,8 +3173,8 @@ def _emit_tier1_atomic_inplace(
         w.append("                    PyObject *_fo = PyFloat_FromDouble(_tmp_buf[_ci]);")
         w.append("                    if (__builtin_expect(!_fo, 0)) {")
         w.append("                        for (Py_ssize_t _cj = 0; _cj < _ci; _cj++) Py_DECREF(_new_objs[_cj]);")
-        w.append("                        if (_new_objs != _stack_objs) free(_new_objs);")
-        w.append("                        if (_tmp_buf != _stack_tmp) free(_tmp_buf);")
+        w.append("                        if (_objs_is_heap) free(_new_objs);")
+        w.append("                        if (_tmp_is_heap) free(_tmp_buf);")
         w.append("                        return EXEC_PYERR;")
         w.append("                    }")
         w.append("                    _new_objs[_ci] = _fo;")
@@ -2953,11 +3184,11 @@ def _emit_tier1_atomic_inplace(
         w.append("                    PyList_SET_ITEM(_tgt_obj, _ci, _new_objs[_ci]);")
         w.append("                    Py_DECREF(_old);")
         w.append("                }")
-        w.append("                if (_new_objs != _stack_objs) free(_new_objs);")
-        w.append("                if (_tmp_buf != _stack_tmp) free(_tmp_buf);")
+        w.append("                if (_objs_is_heap) free(_new_objs);")
+        w.append("                if (_tmp_is_heap) free(_tmp_buf);")
         w.extend(_emit_fast_return("                "))
         w.append("            atomic_list_deopt:")
-        w.append("                if (_tmp_buf != _stack_tmp) free(_tmp_buf);")
+        w.append("                if (_tmp_is_heap) free(_tmp_buf);")
         w.append("                _record_deopt(_deopt_st);")
         w.append("                goto atomic_generic_fallback;")
         w.append("            }")
@@ -2969,9 +3200,9 @@ def _emit_tier1_atomic_inplace(
         w.append("                    if (_view_tgt.ndim == 1 && _view_tgt.itemsize == (Py_ssize_t)sizeof(double) && _view_tgt.format && _view_tgt.format[0] == 'd') {")
         w.append(f"                        Py_ssize_t _len_{target_param} = _view_tgt.shape[0];")
         w.append(f"                        const double *restrict _buf_{target_param} = (const double *)_view_tgt.buf;")
-        w.append("                        double _stack_tmp[256];")
-        w.append(f"                        double *_tmp_buf = (_len_{target_param} <= 256) ? _stack_tmp : (double *)malloc((size_t)_len_{target_param} * sizeof(double));")
-        w.append("                        if (!__builtin_expect(_tmp_buf != NULL, 1)) {")
+        w.append("                        int _tmp_is_heap = 0;")
+        w.append(f"                        double *_tmp_buf = _blitzpy_acquire_tls_f64(_len_{target_param}, &_tmp_is_heap);")
+        w.append(f"                        if (__builtin_expect(_len_{target_param} > 0 && _tmp_buf == NULL, 0)) {{")
         w.append("                            PyBuffer_Release(&_view_tgt);")
         w.append("                            PyErr_NoMemory();")
         w.append("                            return EXEC_PYERR;")
@@ -2980,23 +3211,40 @@ def _emit_tier1_atomic_inplace(
             w.append("                " + d)
         for ln in _rewrite_deopts(pre_code, "atomic_zc_deopt"):
             w.append("                " + ln)
-        w.append("                        /* Phase 1: Read-only compute into tmp buffer (ZERO writes to array('d')!) */")
-        w.append(f"                        for (Py_ssize_t {ivar} = 0; {ivar} < _len_{target_param}; {ivar}++) {{")
-        for d in body_decls:
-            w.append("                " + d)
-        for ln in body_code_zc:
-            w.append("                " + ln)
-        w.append("                            if (__builtin_expect(!isfinite(_new_v), 0)) { _deopt_st = DEOPT_NUMERIC; goto atomic_zc_deopt; }")
-        w.append(f"                            _tmp_buf[{ivar}] = _new_v;")
-        w.append("                        }")
+        if can_vectorize_zc:
+            w.append("                        /* Phase 1: Branchless SIMD read-only compute into TLS scratch (ZERO writes to array('d')!) */")
+            w.append("                        double *restrict _tmp_out = _tmp_buf;")
+            w.append("                        uint64_t _nonfinite_bits = 0;")
+            w.append("                        #pragma clang loop vectorize(enable) interleave(enable)")
+            w.append(f"                        for (Py_ssize_t {ivar} = 0; {ivar} < _len_{target_param}; {ivar}++) {{")
+            for d in body_decls:
+                w.append("                " + d)
+            for ln in body_code_zc:
+                w.append("                " + ln)
+            w.append(f"                            _tmp_out[{ivar}] = _new_v;")
+            w.append("                            uint64_t _fb_u = 0;")
+            w.append("                            memcpy(&_fb_u, &_new_v, sizeof(uint64_t));")
+            w.append("                            _nonfinite_bits |= (uint64_t)((_fb_u & 0x7ff0000000000000ULL) == 0x7ff0000000000000ULL);")
+            w.append("                        }")
+            w.append("                        if (__builtin_expect(_nonfinite_bits != 0, 0)) { _deopt_st = DEOPT_NUMERIC; goto atomic_zc_deopt; }")
+        else:
+            w.append("                        /* Phase 1: Read-only compute into TLS scratch (ZERO writes to array('d')!) */")
+            w.append(f"                        for (Py_ssize_t {ivar} = 0; {ivar} < _len_{target_param}; {ivar}++) {{")
+            for d in body_decls:
+                w.append("                " + d)
+            for ln in body_code_zc:
+                w.append("                " + ln)
+            w.append("                            if (__builtin_expect(!isfinite(_new_v), 0)) { _deopt_st = DEOPT_NUMERIC; goto atomic_zc_deopt; }")
+            w.append(f"                            _tmp_buf[{ivar}] = _new_v;")
+            w.append("                        }")
         w.append("                        /* Phase 2: Infallible contiguous memcpy commit */")
         w.append(f"                        if (_len_{target_param} > 0) memcpy(_view_tgt.buf, _tmp_buf, (size_t)_len_{target_param} * sizeof(double));")
-        w.append("                        if (_tmp_buf != _stack_tmp) free(_tmp_buf);")
+        w.append("                        if (_tmp_is_heap) free(_tmp_buf);")
         w.append("                        PyBuffer_Release(&_view_tgt);")
         w.append("                        BLITZPY_STAT_INC(_stat_zerocopy_hits);")
         w.extend(_emit_fast_return("                        "))
         w.append("                    atomic_zc_deopt:")
-        w.append("                        if (_tmp_buf != _stack_tmp) free(_tmp_buf);")
+        w.append("                        if (_tmp_is_heap) free(_tmp_buf);")
         w.append("                        PyBuffer_Release(&_view_tgt);")
         w.append("                        _record_deopt(_deopt_st);")
         w.append("                        goto atomic_generic_fallback;")
@@ -3190,7 +3438,13 @@ def generate_c_extension(
 #define BLITZPY_STAT_LOAD(v) atomic_load_explicit(&(v), memory_order_relaxed)
 #define BLITZPY_STAT_ZERO(v) atomic_store_explicit(&(v), (uint64_t)0, memory_order_relaxed)
 #define BLITZPY_LOAD_INT(v) atomic_load_explicit(&(v), memory_order_acquire)
+#define BLITZPY_LOAD_INT_RELAXED(v) atomic_load_explicit(&(v), memory_order_relaxed)
 #define BLITZPY_STORE_INT(v, val) atomic_store_explicit(&(v), (val), memory_order_release)
+#define BLITZPY_RESET_STREAK(v) do {{ \\
+    if (__builtin_expect(atomic_load_explicit(&(v), memory_order_relaxed) != 0, 0)) {{ \\
+        atomic_store_explicit(&(v), 0, memory_order_relaxed); \\
+    }} \\
+}} while (0)
 
 #ifdef Py_GIL_DISABLED
 #define BLITZPY_CRITICAL_BEGIN(obj) Py_BEGIN_CRITICAL_SECTION(obj)
@@ -3481,17 +3735,17 @@ static int _canary_values_match(PyObject *a, PyObject *b, double rtol) {
 static inline PyObject *dispatch_call(PyObject *self, PyObject *const *args, Py_ssize_t nargs) {{
     PyObject *out = NULL;
     ExecStatus st = DEOPT_TYPE;
-    int max_clamp = BLITZPY_LOAD_INT(_max_tier_clamp);
+    int max_clamp = BLITZPY_LOAD_INT_RELAXED(_max_tier_clamp);
 
-    if (BLITZPY_LOAD_INT(_tier3_enabled) && max_clamp >= 3) {{
-        if (_blitzpy_try_consume_cooldown(&_t3_cooldown)) {{
+    if (BLITZPY_LOAD_INT_RELAXED(_tier3_enabled) && max_clamp >= 3) {{
+        if (__builtin_expect(_blitzpy_try_consume_cooldown(&_t3_cooldown), 0)) {{
             BLITZPY_STAT_INC(_stat_t3_bypassed);
         }} else {{
             st = _tier3_entry(args, nargs, &out);
-            if (st == EXEC_OK) {{
-                BLITZPY_STORE_INT(_t3_deopt_streak, 0);
-                int c_int = BLITZPY_LOAD_INT(_canary_interval);
-                if (c_int > 0) {{
+            if (__builtin_expect(st == EXEC_OK, 1)) {{
+                BLITZPY_RESET_STREAK(_t3_deopt_streak);
+                int c_int = BLITZPY_LOAD_INT_RELAXED(_canary_interval);
+                if (__builtin_expect(c_int > 0, 0)) {{
                     uint64_t cnt = atomic_fetch_add_explicit(&_canary_counter, (uint64_t)1, memory_order_relaxed) + 1;
                     if ((cnt % (uint64_t)c_int) == 0) {{
                         BLITZPY_STAT_INC(_stat_canary_checks);
@@ -3503,7 +3757,7 @@ static inline PyObject *dispatch_call(PyObject *self, PyObject *const *args, Py_
                             if (!ref) {{ PyErr_Clear(); }}
                         }}
                         if (ref != NULL) {{
-                            double rtol = atomic_load_explicit(&_canary_rtol, memory_order_relaxed);
+                            double rtol = atomic_load_explicit(&_canary_rtol, memory_order_acquire);
                             if (!_canary_values_match(out, ref, rtol)) {{
                                 /* SELF-HEALING LATCH: permanently disable Tier 3 and return safe ref! */
                                 BLITZPY_STAT_INC(_stat_canary_trips);
@@ -3520,41 +3774,41 @@ static inline PyObject *dispatch_call(PyObject *self, PyObject *const *args, Py_
             }}
             if (st == EXEC_PYERR) return NULL;
             _record_deopt(st);
-            int thresh = BLITZPY_LOAD_INT(_deopt_threshold);
+            int thresh = BLITZPY_LOAD_INT_RELAXED(_deopt_threshold);
             if (thresh > 0) {{
                 int streak = atomic_fetch_add_explicit(&_t3_deopt_streak, 1, memory_order_relaxed) + 1;
                 if (streak >= thresh) {{
-                    BLITZPY_STORE_INT(_t3_cooldown, BLITZPY_LOAD_INT(_cooldown_period));
-                    BLITZPY_STORE_INT(_t3_deopt_streak, 0);
+                    BLITZPY_STORE_INT(_t3_cooldown, BLITZPY_LOAD_INT_RELAXED(_cooldown_period));
+                    atomic_store_explicit(&_t3_deopt_streak, 0, memory_order_relaxed);
                 }}
             }}
         }}
     }}
 
-    if (BLITZPY_LOAD_INT(_tier2_enabled) && max_clamp >= 2) {{
-        if (_blitzpy_try_consume_cooldown(&_t2_cooldown)) {{
+    if (BLITZPY_LOAD_INT_RELAXED(_tier2_enabled) && max_clamp >= 2) {{
+        if (__builtin_expect(_blitzpy_try_consume_cooldown(&_t2_cooldown), 0)) {{
             BLITZPY_STAT_INC(_stat_t2_bypassed);
         }} else {{
             st = _tier2_entry(args, nargs, &out);
-            if (st == EXEC_OK) {{
-                BLITZPY_STORE_INT(_t2_deopt_streak, 0);
+            if (__builtin_expect(st == EXEC_OK, 1)) {{
+                BLITZPY_RESET_STREAK(_t2_deopt_streak);
                 BLITZPY_STAT_INC(_stat_tier2_hits);
                 return out;
             }}
             if (st == EXEC_PYERR) return NULL;
             _record_deopt(st);
-            int thresh = BLITZPY_LOAD_INT(_deopt_threshold);
+            int thresh = BLITZPY_LOAD_INT_RELAXED(_deopt_threshold);
             if (thresh > 0) {{
                 int streak = atomic_fetch_add_explicit(&_t2_deopt_streak, 1, memory_order_relaxed) + 1;
                 if (streak >= thresh) {{
-                    BLITZPY_STORE_INT(_t2_cooldown, BLITZPY_LOAD_INT(_cooldown_period));
-                    BLITZPY_STORE_INT(_t2_deopt_streak, 0);
+                    BLITZPY_STORE_INT(_t2_cooldown, BLITZPY_LOAD_INT_RELAXED(_cooldown_period));
+                    atomic_store_explicit(&_t2_deopt_streak, 0, memory_order_relaxed);
                 }}
             }}
         }}
     }}
 
-    if (BLITZPY_LOAD_INT(_tier1_enabled) && max_clamp >= 1) {{
+    if (BLITZPY_LOAD_INT_RELAXED(_tier1_enabled) && max_clamp >= 1) {{
         st = _tier1_entry(args, nargs, &out);
         if (st == EXEC_OK) {{
             BLITZPY_STAT_INC(_stat_tier1_hits);

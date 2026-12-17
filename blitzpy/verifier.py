@@ -11,9 +11,15 @@ from __future__ import annotations
 from array import array
 import copy
 import math
+import os
+import pickle
 import random
 import re
+import subprocess
+import sys
+import sysconfig
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from .models import (
@@ -378,3 +384,91 @@ def verify_compiled_function(
     )
     compiled.verification = report
     return report
+
+
+_SUBPROCESS_PROBE_SCRIPT = r"""
+import importlib.util, pickle, sys, sysconfig
+from pathlib import Path
+
+payload = pickle.loads(sys.stdin.buffer.read())
+so_path = Path(payload["so_path"])
+ext_suffix = sysconfig.get_config_var("EXT_SUFFIX") or ".so"
+mod_name = so_path.name[:-len(ext_suffix)] if so_path.name.endswith(ext_suffix) else so_path.stem
+
+spec = importlib.util.spec_from_file_location(mod_name, str(so_path))
+if spec is None or spec.loader is None:
+    sys.stderr.write("Failed to create module spec for synthesized .so\n")
+    sys.exit(2)
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+mod.register_fallbacks(lambda *a: None, {})
+mod.set_max_tier(3)
+
+for args in payload["probe_args"]:
+    try:
+        mod.call(*args)
+    except Exception:
+        pass
+"""
+
+
+def probe_so_in_subprocess(
+    so_path: str | Path,
+    facts: FunctionStaticFacts,
+    plan: CompilationPlan,
+    test_cases: list[TestCase] | None = None,
+    timeout_s: float = 15.0,
+) -> tuple[bool, str | None]:
+    """Execute untrusted compiled `.so` in a crash-isolated child process before parent load.
+
+    Catches native crashes (`SIGSEGV`, `SIGBUS`, `SIGABRT`, `SIGFPE`) and infinite loops
+    (timeouts) in LLM-synthesized C kernels without bringing down the host Python process.
+    """
+    probe_args: list[tuple[Any, ...]] = []
+    for tc in generate_auto_fuzz_cases(facts, plan):
+        try:
+            pickle.dumps(tc.args)
+            probe_args.append(tc.args)
+        except Exception:
+            pass
+    for tc in test_cases or []:
+        try:
+            pickle.dumps(tc.args)
+            probe_args.append(tc.args)
+        except Exception:
+            pass
+
+    payload = pickle.dumps({"so_path": str(so_path), "probe_args": probe_args})
+    env = os.environ.copy()
+    repo_root = str(Path(__file__).resolve().parent.parent)
+    existing_pp = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = f"{repo_root}{os.pathsep}{existing_pp}" if existing_pp else repo_root
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-c", _SUBPROCESS_PROBE_SCRIPT],
+            input=payload,
+            capture_output=True,
+            timeout=timeout_s,
+            env=env,
+        )
+    except subprocess.TimeoutExpired:
+        return (
+            False,
+            f"Synthesized Tier 3 kernel timed out after {timeout_s:.1f}s (possible infinite loop)",
+        )
+
+    if proc.returncode != 0:
+        stderr_txt = proc.stderr.decode("utf-8", errors="replace").strip()
+        if proc.returncode < 0:
+            sig = -proc.returncode
+            return (
+                False,
+                f"Synthesized Tier 3 kernel crashed child process with signal {sig} (rc={proc.returncode})"
+                + (f": {stderr_txt}" if stderr_txt else ""),
+            )
+        return (
+            False,
+            f"Synthesized Tier 3 kernel probe exited with code {proc.returncode}"
+            + (f": {stderr_txt}" if stderr_txt else ""),
+        )
+    return True, None
