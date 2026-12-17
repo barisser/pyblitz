@@ -296,6 +296,12 @@ def _resolve_scalar_bound_c(
         pt = param_types.get(pname, "")
         if pt.startswith("list[") or pt in ("bytes", "ascii_str"):
             return f"((int64_t)_len_{pname})"
+    if isinstance(expr, ast.BinOp) and isinstance(expr.op, (ast.Add, ast.Sub)):
+        lc = _resolve_scalar_bound_c(expr.left, param_types, aliases)
+        rc = _resolve_scalar_bound_c(expr.right, param_types, aliases)
+        if lc is not None and rc is not None:
+            op_s = "+" if isinstance(expr.op, ast.Add) else "-"
+            return f"((__int128)({lc}) {op_s} (__int128)({rc}))"
     return None
 
 
@@ -605,6 +611,7 @@ def try_emit_tier2_parallel_int_kernel(
     for stmt in fn_node.body:
         slice_emitter.emit_stmt(stmt)
 
+    eff_threshold = INT_NESTED_THRESHOLD if loop_depth >= 3 else 48
     max_chunks = 64
     k_params = ", ".join([d for d, _ in param_decls] + ["int64_t *_out_val"])
     slice_params = ", ".join([d for d, _ in param_decls] + ["int _par_tid", "int _par_nt", "int64_t *_out_val"])
@@ -633,7 +640,7 @@ typedef struct {{
     ExecStatus statuses[BLITZPY_MAX_THREADS];
 }} __tier2_kernel_ParCtx;
 
-static void __tier2_kernel_trampoline(void *vctx, int tid, int nt) {{
+static void _tier2_trampoline(void *vctx, int tid, int nt) {{
     (void)nt;
     __tier2_kernel_ParCtx *c = (__tier2_kernel_ParCtx *)vctx;
     int64_t _acc = 0;
@@ -661,8 +668,14 @@ static void __tier2_kernel_trampoline(void *vctx, int tid, int nt) {{
 }}
 
 static ExecStatus _tier2_kernel({k_params}) {{
-    const __int128 _par_trips = (__int128)({stop_c}) - (__int128)({start_c});
-    if (_par_trips < {INT_NESTED_THRESHOLD} || _par_trips > (INT64_MAX / {max_chunks})) {{
+    const __int128 _par_st128 = (__int128)({start_c});
+    const __int128 _par_sp128 = (__int128)({stop_c});
+    if (_par_st128 < (__int128)INT64_MIN || _par_st128 > (__int128)INT64_MAX ||
+        _par_sp128 < (__int128)INT64_MIN || _par_sp128 > (__int128)INT64_MAX) {{
+        return _tier2_kernel_seq({seq_call_args});
+    }}
+    const __int128 _par_trips = _par_sp128 - _par_st128;
+    if (_par_trips < {eff_threshold} || _par_trips > (INT64_MAX / {max_chunks})) {{
         return _tier2_kernel_seq({seq_call_args});
     }}
     __tier2_kernel_ParCtx ctx;
@@ -671,7 +684,7 @@ static ExecStatus _tier2_kernel({k_params}) {{
     atomic_store_explicit(&ctx._next_chunk, 0, memory_order_relaxed);
     atomic_store_explicit(&ctx._abort, 0, memory_order_relaxed);
     int _req_nt = (_par_trips < BLITZPY_MAX_THREADS) ? (int)_par_trips : BLITZPY_MAX_THREADS;
-    int nt = _blitzpy_pool_run(__tier2_kernel_trampoline, &ctx, _req_nt);
+    int nt = _blitzpy_pool_run(_tier2_trampoline, &ctx, _req_nt);
     BLITZPY_STAT_INC(_stat_parallel_hits);
     if (__builtin_expect(nt == 0, 0)) {{
         return _tier2_kernel_seq({seq_call_args});

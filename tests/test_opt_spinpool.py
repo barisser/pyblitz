@@ -308,9 +308,9 @@ class TestOptSpinPool(unittest.TestCase):
     def test_tier2_parallel_int_worker_and_combine_overflow(self) -> None:
         cf = self.compiler.compile_function(_sum_grid_scaled)
 
-        # Normal parallel execution (fits in int64)
+        # Normal parallel execution (fits in int64; depth-2 threshold is 48)
         cf.reset_stats()
-        self.assertEqual(cf(32, 10, 100), _sum_grid_scaled(32, 10, 100))
+        self.assertEqual(cf(64, 10, 100), _sum_grid_scaled(64, 10, 100))
         self.assertEqual(cf.stats()["tier2_hits"], 1)
         self.assertEqual(cf.stats()["parallel_hits"], 1)
 
@@ -321,33 +321,33 @@ class TestOptSpinPool(unittest.TestCase):
         # Overflow INSIDE worker slice -> must return DEOPT_OVERFLOW and compute exact Python bigint!
         cf.reset_stats()
         big_slice = 2**61
-        expected_slice_ov = _sum_grid_scaled(32, 8, big_slice)
-        self.assertEqual(cf(32, 8, big_slice), expected_slice_ov)
+        expected_slice_ov = _sum_grid_scaled(64, 8, big_slice)
+        self.assertEqual(cf(64, 8, big_slice), expected_slice_ov)
         self.assertGreaterEqual(cf.stats()["deopt_overflow"], 1)
 
         # Overflow during FINAL partial combination across threads (each chunk fits in int64!)
         cf.reset_stats()
-        big_combine = (2**63 - 1) // 12  # 20 rows * 1 col * (INT64_MAX // 12) > INT64_MAX
-        expected_comb_ov = _sum_grid_scaled(20, 1, big_combine)
-        self.assertEqual(cf(20, 1, big_combine), expected_comb_ov)
+        big_combine = (2**63 - 1) // 20  # 64 rows * 1 col * (INT64_MAX // 20) > INT64_MAX
+        expected_comb_ov = _sum_grid_scaled(64, 1, big_combine)
+        self.assertEqual(cf(64, 1, big_combine), expected_comb_ov)
         self.assertGreaterEqual(cf.stats()["deopt_overflow"], 1)
 
         # Negative overflow (INT64_MIN underflow)
         cf.reset_stats()
         neg_big = -(2**61)
-        self.assertEqual(cf(32, 8, neg_big), _sum_grid_scaled(32, 8, neg_big))
+        self.assertEqual(cf(64, 8, neg_big), _sum_grid_scaled(64, 8, neg_big))
         self.assertGreaterEqual(cf.stats()["deopt_overflow"], 1)
 
         # Alternating +INT64_MAX / -INT64_MAX canceling across slices -> exact 0 (via deopt or exact int64)
         cf_alt = self.compiler.compile_function(_sum_grid_alt_sign)
-        self.assertEqual(cf_alt(20, 4, 2**62), _sum_grid_alt_sign(20, 4, 2**62))
-        self.assertEqual(cf_alt(20, 4, 2**62), 0)
+        self.assertEqual(cf_alt(64, 4, 2**62), _sum_grid_alt_sign(64, 4, 2**62))
+        self.assertEqual(cf_alt(64, 4, 2**62), 0)
 
         # Worker slice ZeroDivisionError propagation
         cf_div = self.compiler.compile_function(_sum_grid_div_trap)
-        self.assertEqual(cf_div(24, 4, -5), _sum_grid_div_trap(24, 4, -5))
+        self.assertEqual(cf_div(64, 4, -5), _sum_grid_div_trap(64, 4, -5))
         with self.assertRaises(ZeroDivisionError):
-            cf_div(24, 4, 10)  # triggers div-by-zero inside slice containing i=10!
+            cf_div(64, 4, 10)  # triggers div-by-zero inside slice containing i=10!
 
     # ------------------------------------------------------------------
     # 6. Multi-Threaded Stress Test (8 Python Threads, Trylock Fallback)

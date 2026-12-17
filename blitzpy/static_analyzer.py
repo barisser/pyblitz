@@ -656,9 +656,6 @@ def _detect_parallel_additive_reduction(
     if not has_add_update:
         return None
 
-    if _has_loop_carried_local(outer_for, pre_loop_vars, acc_name):
-        return None
-
     return acc_name
 
 
