@@ -4,6 +4,28 @@
 
 `blitzpy` compiles plain, unmodified Python functions into SIMD + multi-core CPython C extensions (`clang -O3`) that match or beat hand-written C — sealed into deterministic, SHA-256-verified artifacts with **zero AI and zero compiler dependencies at runtime**, and **automatic fallback to safer tiers** if any runtime assumption fails.
 
+## One-Line Usage
+
+Drop **one line** at the top of your script — `blitzpy` automatically compiles and accelerates eligible pure-Python loops (while safely falling back to CPython for everything else):
+
+```python
+import blitzpy.auto  # That's it!
+
+def dot_product(a, b):
+    total = 0.0
+    for i in range(len(a)):
+        total += a[i] * b[i]
+    return total
+
+print(dot_product([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]))  # Runs native C / SIMD automatically!
+```
+
+Want to see the live speedup on your own machine right now?
+
+```bash
+python3 examples/demo_speedup.py
+```
+
 ```text
   call f(*args)  [METH_FASTCALL / METH_O C dispatcher]
     ├─► Tier 3 (Turbo Elided)       Hoisted entry gate · NEON/AVX SIMD · 8-core pthreads · zero-copy buffers
@@ -309,4 +331,4 @@ python3 paper/generate_tables.py --format both
 
 ## License
 
-MIT License — see [`LICENSE`](LICENSE). Contributions welcome; please read [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
+MIT License — see [`LICENSE`](LICENSE). Contributions welcome; please read [`CONTRIBUTING.md`](CONTRIBUTING.md).
