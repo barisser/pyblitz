@@ -451,8 +451,6 @@ def _stmt_always_exits_iter(stmts: list[ast.stmt]) -> bool:
             if _stmt_always_exits_iter(s.body) and _stmt_always_exits_iter(s.orelse):
                 return True
     return False
-
-
 def _detect_parallel_additive_reduction(
     fn_node: ast.FunctionDef,
     is_pure: bool,
@@ -655,7 +653,13 @@ def _detect_parallel_additive_reduction(
     if _walk_block(outer_for.body, init_defined, in_inner_loop=False) is None:
         return None
 
-    return acc_name if has_add_update else None
+    if not has_add_update:
+        return None
+
+    if _has_loop_carried_local(outer_for, pre_loop_vars, acc_name):
+        return None
+
+    return acc_name
 
 
 def _detect_atomic_inplace_target(
