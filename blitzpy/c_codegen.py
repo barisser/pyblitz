@@ -17,7 +17,7 @@ import json
 import re
 from typing import Callable
 
-from . import opt_simd_scan
+from . import opt_simd_math, opt_simd_scan
 from .models import CompilationPlan, FunctionStaticFacts, TierSpec
 from .opt_affine_lcg import (
     affine_slice_key,
@@ -170,8 +170,10 @@ class _NativeExprEmitter:
         parallel_slice_mode: str | None = None,
         hoisted_len_ge: set[tuple[str, str]] | None = None,
         len_aliases: dict[str, str] | None = None,
+        use_fast_math: bool | None = None,
     ) -> None:
         self.tier = tier
+        self.use_fast_math = (tier == 3) if use_fast_math is None else use_fast_math
         self.param_types = param_types
         self.return_type = return_type
         self.helper_names = helper_names
@@ -1138,20 +1140,30 @@ class _NativeExprEmitter:
                     return f"sqrt({stmp})", "f64"
                 return f"sqrt((double)({a}))", "f64"
             if cname in ("sin", "math.sin") and len(node.args) == 1:
+                overrides = getattr(self, "_math_call_overrides", None)
+                if overrides and isinstance(node.args[0], ast.Name) and ("sin", node.args[0].id) in overrides:
+                    return overrides[("sin", node.args[0].id)], "f64"
                 a, _ = self.emit_expr(node.args[0])
                 if self.tier == 2:
                     mtmp = self._next_tmp("sn")
                     self._emit(f"double {mtmp} = (double)({a});")
                     self._emit(f"if (__builtin_expect(isinf({mtmp}), 0)) return DEOPT_NUMERIC;")
                     return f"sin({mtmp})", "f64"
+                if self.use_fast_math:
+                    return f"_blitzpy_fast_sin((double)({a}))", "f64"
                 return f"sin((double)({a}))", "f64"
             if cname in ("cos", "math.cos") and len(node.args) == 1:
+                overrides = getattr(self, "_math_call_overrides", None)
+                if overrides and isinstance(node.args[0], ast.Name) and ("cos", node.args[0].id) in overrides:
+                    return overrides[("cos", node.args[0].id)], "f64"
                 a, _ = self.emit_expr(node.args[0])
                 if self.tier == 2:
                     mtmp = self._next_tmp("cs")
                     self._emit(f"double {mtmp} = (double)({a});")
                     self._emit(f"if (__builtin_expect(isinf({mtmp}), 0)) return DEOPT_NUMERIC;")
                     return f"cos({mtmp})", "f64"
+                if self.use_fast_math:
+                    return f"_blitzpy_fast_cos((double)({a}))", "f64"
                 return f"cos((double)({a}))", "f64"
             if cname in ("exp", "math.exp") and len(node.args) == 1:
                 a, _ = self.emit_expr(node.args[0])
@@ -1162,6 +1174,8 @@ class _NativeExprEmitter:
                     self._emit(f"double {rtmp} = exp({mtmp});")
                     self._emit(f"if (__builtin_expect(isinf({rtmp}) && !isinf({mtmp}), 0)) return DEOPT_NUMERIC;")
                     return rtmp, "f64"
+                if self.use_fast_math:
+                    return f"_blitzpy_fast_exp((double)({a}))", "f64"
                 return f"exp((double)({a}))", "f64"
             if cname in ("log", "math.log") and len(node.args) in (1, 2):
                 a, _ = self.emit_expr(node.args[0])
@@ -1171,6 +1185,8 @@ class _NativeExprEmitter:
                         self._emit(f"double {mtmp} = (double)({a});")
                         self._emit(f"if (__builtin_expect({mtmp} <= 0.0, 0)) return DEOPT_NUMERIC;")
                         return f"log({mtmp})", "f64"
+                    if self.use_fast_math:
+                        return f"_blitzpy_fast_log((double)({a}))", "f64"
                     return f"log((double)({a}))", "f64"
                 b, _ = self.emit_expr(node.args[1])
                 if self.tier == 2:
@@ -1179,6 +1195,8 @@ class _NativeExprEmitter:
                     self._emit(f"double {mtmp} = (double)({a}); double {btmp} = (double)({b});")
                     self._emit(f"if (__builtin_expect({mtmp} <= 0.0 || {btmp} <= 0.0 || {btmp} == 1.0, 0)) return DEOPT_NUMERIC;")
                     return f"(log({mtmp}) / log({btmp}))", "f64"
+                if self.use_fast_math:
+                    return f"(_blitzpy_fast_log((double)({a})) / _blitzpy_fast_log((double)({b})))", "f64"
                 return f"(log((double)({a})) / log((double)({b})))", "f64"
             if cname in ("math.fabs", "fabs") and len(node.args) == 1:
                 a, _ = self.emit_expr(node.args[0])
@@ -1224,8 +1242,9 @@ class _NativeExprEmitter:
                 for arg in node.args:
                     av, _ = self.emit_expr(arg)
                     c_args.append(f"(double)({av})")
-                # Direct gate-free static inline C helper call!
-                return f"_helper_{cname}({', '.join(c_args)})", "f64"
+                # Direct gate-free static inline C helper call (strict libm for Tier 2, SIMD fast math for Tier 3)
+                prefix = "_helper_t3_" if self.use_fast_math else "_helper_"
+                return f"{prefix}{cname}({', '.join(c_args)})", "f64"
 
         raise ValueError(f"Unsupported expression in native emitter: {ast.dump(node)}")
 
@@ -1238,6 +1257,8 @@ class _NativeExprEmitter:
             if isinstance(target, (ast.Tuple, ast.List)):
                 if not isinstance(stmt.value, (ast.Tuple, ast.List)) or len(target.elts) != len(stmt.value.elts):
                     raise ValueError("Tuple unpacking requires matching tuple/list RHS in native emitter")
+                if opt_simd_math.try_emit_tier3_shared_div_tuple(self, target, stmt.value):
+                    return
                 tmps: list[tuple[str, str, str]] = []
                 for tgt_elt, val_elt in zip(target.elts, stmt.value.elts):
                     if not isinstance(tgt_elt, ast.Name):
@@ -1537,6 +1558,9 @@ class _NativeExprEmitter:
                             self._emit("return DEOPT_NUMERIC;")
                             _restore_loop_bounds()
                             return
+                        if opt_simd_math.try_emit_tier3_minmax_range_loop(self, stmt, ivar, start_c, stop_tmp, const_step):
+                            _restore_loop_bounds()
+                            return
                         cmp_op = "<" if const_step > 0 else ">"
                         if self.simd_pragmas:
                             self._emit("#pragma clang loop vectorize(enable) interleave(enable)")
@@ -1552,6 +1576,12 @@ class _NativeExprEmitter:
                         )
                 else:
                     # Optimization 3: 4-way unrolled guard-coalesced + prefetched Tier 3 boxed list[float] reduction
+                    if opt_simd_math.try_emit_tier3_minmax_range_loop(self, stmt, ivar, start_c, stop_tmp, 1):
+                        _restore_loop_bounds()
+                        return
+                    if opt_simd_math.try_emit_tier3_exp_sum_loop(self, stmt, ivar, start_c, stop_tmp):
+                        _restore_loop_bounds()
+                        return
                     start_is_zero = (len(rargs) == 1) or (len(rargs) == 2 and self._const_int_value(rargs[0]) == 0)
                     if self._try_emit_tier3_unrolled4_list_reduction(stmt, ivar, start_is_zero, stop_tmp):
                         _restore_loop_bounds()
@@ -1637,8 +1667,11 @@ class _NativeExprEmitter:
 
                     _emit_seq_header(eff_start_c)
                 self.indent += 1
-                for s in stmt.body:
-                    self.emit_stmt(s)
+                if self.use_fast_math:
+                    opt_simd_math.emit_tier3_body(self, stmt.body)
+                else:
+                    for s in stmt.body:
+                        self.emit_stmt(s)
                 self.indent -= 1
                 self._emit("}")
                 _restore_loop_bounds()
@@ -2298,7 +2331,7 @@ def _collect_all_dict_keys(plan: CompilationPlan) -> list[str]:
 
 
 def _emit_inline_helper_c(helper_fn: Callable[..., object]) -> str:
-    """Compile a pure numeric helper function into a `static inline double` C function."""
+    """Compile a pure numeric helper function into strict (`_helper_`) and Tier 3 fast-math (`_helper_t3_`) C helpers."""
     import inspect
     import textwrap
 
@@ -2307,37 +2340,41 @@ def _emit_inline_helper_c(helper_fn: Callable[..., object]) -> str:
     fn_node = [n for n in tree.body if isinstance(n, ast.FunctionDef)][0]
     params = [a.arg for a in fn_node.args.args]
     param_types = {p: "f64" for p in params}
-    emitter = _NativeExprEmitter(
-        tier=3,
-        param_types=param_types,
-        return_type="f64",
-        helper_names=set(),
-        checked_overflow=False,
-        use_unpacked_buffers=True,
-    )
-    for stmt in fn_node.body:
-        emitter.emit_stmt(stmt)
-
-    # Rewrite `*_out_val = X; return EXEC_OK;` into `return X;`
-    rendered = emitter.render_lines()
-    body_lines: list[str] = []
-    i = 0
-    while i < len(rendered):
-        line = rendered[i]
-        m = re.match(r"^(\s*)\*_out_val = (.*);$", line)
-        if m and i + 1 < len(rendered) and "return EXEC_OK;" in rendered[i + 1]:
-            body_lines.append(f"{m.group(1)}return {m.group(2)};")
-            i += 2
-            continue
-        body_lines.append(line)
-        i += 1
-
     sig = ", ".join(f"double {p}" for p in params)
-    return (
-        f"static inline double _helper_{fn_node.name}({sig}) {{\n"
-        + "\n".join(body_lines)
-        + "\n    return 0.0;\n}\n"
-    )
+
+    def _render_variant(c_name: str, use_fast_math: bool) -> str:
+        emitter = _NativeExprEmitter(
+            tier=3,
+            param_types=param_types,
+            return_type="f64",
+            helper_names=set(),
+            checked_overflow=False,
+            use_unpacked_buffers=True,
+            use_fast_math=use_fast_math,
+        )
+        opt_simd_math.emit_tier3_body(emitter, fn_node.body)
+
+        # Rewrite `*_out_val = X; return EXEC_OK;` into `return X;`
+        rendered = emitter.render_lines()
+        body_lines: list[str] = []
+        i = 0
+        while i < len(rendered):
+            line = rendered[i]
+            m = re.match(r"^(\s*)\*_out_val = (.*);$", line)
+            if m and i + 1 < len(rendered) and "return EXEC_OK;" in rendered[i + 1]:
+                body_lines.append(f"{m.group(1)}return {m.group(2)};")
+                i += 2
+                continue
+            body_lines.append(line)
+            i += 1
+
+        return (
+            f"static inline double {c_name}({sig}) {{\n"
+            + "\n".join(body_lines)
+            + "\n    return 0.0;\n}\n"
+        )
+
+    return _render_variant(f"_helper_{fn_node.name}", False) + "\n" + _render_variant(f"_helper_t3_{fn_node.name}", True)
 
 
 def _is_list_return(ret_type: str) -> bool:
@@ -2768,12 +2805,11 @@ def _emit_tier3_wrapper_and_kernel(
             helper_names=helper_names,
             checked_overflow=False,  # Gate-elided inner loop!
             use_unpacked_buffers=use_unpacked,
-            simd_pragmas=(use_unpacked and spec.return_type == "f64"),
+            simd_pragmas=(spec.return_type == "f64" and (use_unpacked or not has_containers)),
             hoisted_len_ge=hoisted_ge,
             len_aliases=len_aliases,
         )
-        for stmt in fn_node.body:
-            emitter.emit_stmt(stmt)
+        opt_simd_math.emit_tier3_body(emitter, fn_node.body)
 
         kernel_code = (
             f"{kernel_sig} {{\n{fp_pragma}"
@@ -2804,8 +2840,7 @@ def _emit_tier3_wrapper_and_kernel(
                 hoisted_len_ge=hoisted_ge,
                 len_aliases=len_aliases,
             )
-            for stmt in fn_node.body:
-                simd_emitter.emit_stmt(stmt)
+            opt_simd_math.emit_tier3_body(simd_emitter, fn_node.body)
             extra_simd_code = (
                 f"\n{simd_sig} {{\n{fp_pragma}"
                 + "\n".join(_patch_deopt_frees(simd_emitter))
@@ -3843,6 +3878,7 @@ typedef enum {{
     EXEC_PYERR = 6,
     DEOPT_NUMERIC = 7
 }} ExecStatus;
+{opt_simd_math.EMIT_C_HELPERS}
 
 static PyObject *_orig_py_fn = NULL;
 static _Atomic int _max_tier_clamp = 3;
