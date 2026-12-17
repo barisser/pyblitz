@@ -4,12 +4,13 @@
 
 `blitzpy` compiles plain, unmodified Python functions into SIMD + multi-core CPython C extensions (`clang -O3`) that match or beat hand-written C — sealed into deterministic, SHA-256-verified artifacts with **zero AI and zero compiler dependencies at runtime**, and **automatic fallback to safer tiers** if any runtime assumption fails.
 
-## One-Line Usage
+## Dead-Simple Usage
 
-Drop **one line** at the top of your script — `blitzpy` automatically compiles and accelerates eligible pure-Python loops (while safely falling back to CPython for everything else):
+Drop this at the top of your script — `blitzpy` automatically compiles and accelerates eligible pure-Python loops (while safely falling back to CPython for everything else):
 
 ```python
-import blitzpy.auto  # That's it!
+import blitzpy
+blitzpy.auto()  # That's it! (Or as a single line: `import blitzpy.auto`)
 
 def dot_product(a, b):
     total = 0.0
@@ -129,7 +130,8 @@ blitzpy --help
 Add **one line** at the top of your script or app — `blitzpy` automatically discovers and compiles eligible pure-Python functions in your imported user modules and `__main__` (while safely skipping stdlib, `site-packages`, and dynamic/unsafe functions):
 
 ```python
-import blitzpy.auto  # That's it — pure Python loops auto-accelerate!
+import blitzpy
+blitzpy.auto()  # That's it — pure Python loops auto-accelerate! (Or: `import blitzpy.auto`)
 
 def dot_product(a, b):
     total = 0.0

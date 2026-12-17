@@ -100,6 +100,42 @@ def stats() -> dict[str, dict[str, int]]:
     return _get_auto_runtime().stats()
 
 
+def reset_stats() -> None:
+    """Reset live runtime telemetry counters for all auto-accelerated functions."""
+    mod = sys.modules.get("blitzpy.auto") or sys.modules.get("blitzpy._auto_impl")
+    if mod is not None:
+        mod.reset_stats()
+
+
+class _AutoEntrypoint:
+    """Callable entrypoint supporting `import blitzpy; blitzpy.auto()` with zero side effects on import."""
+
+    def __call__(
+        self,
+        include: str | Iterable[str] | None = None,
+        exclude: str | Iterable[str] | None = None,
+        lazy: bool = True,
+        verbose: bool = False,
+        cache_dir: str | Path | None = None,
+    ) -> dict[str, Any]:
+        return enable(
+            include=include,
+            exclude=exclude,
+            lazy=lazy,
+            verbose=verbose,
+            cache_dir=cache_dir,
+        )
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(_get_auto_runtime(), name)
+
+    def __repr__(self) -> str:
+        return "<blitzpy.auto entrypoint (call blitzpy.auto() to enable)>"
+
+
+auto = _AutoEntrypoint()
+
+
 __all__ = [
     "CompilationPlan",
     "CompiledFunction",
@@ -110,10 +146,12 @@ __all__ = [
     "TierSpec",
     "VerificationReport",
     "accelerate",
+    "auto",
     "build_aot_artifact",
     "disable",
     "enable",
     "jit",
+    "reset_stats",
     "run_python_script",
     "spec_compile",
     "stats",

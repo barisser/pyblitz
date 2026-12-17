@@ -221,15 +221,14 @@ def main() -> int:
     for label, fn_name, args, py_iters, _bp_iters, mut in benchmarks:
         py_results[label] = _median_ms(py_orig_fns[fn_name], args, iters=py_iters, samples=3, mutate_arg0=mut)
 
-    # 2. Activate blitzpy in ONE line (auto-compiles & hot-swaps eligible functions!)
+    # 2. Activate blitzpy in ONE call (auto-compiles & hot-swaps eligible functions!)
     t_enable0 = time.perf_counter()
     import blitzpy  # noqa: E402
-    import blitzpy.auto  # noqa: F401, E402
-    blitzpy.accelerate()
+    blitzpy.auto(lazy=False)
     enable_ms = (time.perf_counter() - t_enable0) * 1000.0
 
     # 3. Re-time the exact same functions (now native C / SIMD / 8-core!)
-    print(f"\n  Activated `import blitzpy.auto` in {enable_ms:.1f} ms (disk-cached on repeat runs!)\n")
+    print(f"\n  Activated `blitzpy.auto()` in {enable_ms:.1f} ms (disk-cached on repeat runs!)\n")
     print(f"{'Workload':<36} {'CPython':>11} {'blitzpy':>11} {'Speedup':>10}  {'Path':<21} {'Match'}")
     print("-" * 98)
 

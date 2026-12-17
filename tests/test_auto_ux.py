@@ -790,10 +790,12 @@ class TestAutoUX(unittest.TestCase):
             "spec_compile",
         }
         required_new = {
+            "auto",
             "enable",
             "disable",
             "accelerate",
             "jit",
+            "reset_stats",
             "status",
             "stats",
         }
@@ -803,6 +805,51 @@ class TestAutoUX(unittest.TestCase):
         for sym in required_existing | required_new:
             self.assertTrue(hasattr(blitzpy, sym), f"Missing export blitzpy.{sym}")
         self.assertIs(blitzpy.jit, blitzpy.spec_compile)
+
+    def test_callable_blitzpy_auto_before_and_after_defs_subprocess(self) -> None:
+        proc = _run_subprocess_script(
+            """
+            import json
+            import blitzpy
+            # Bare `import blitzpy` must remain side-effect-free until `blitzpy.auto()` is called
+            enabled_before = blitzpy.status()['enabled']
+            blitzpy.auto()
+            enabled_after = blitzpy.status()['enabled']
+
+            def dot_after(a, b):
+                total = 0.0
+                for i in range(len(a)):
+                    total += a[i] * b[i]
+                return total
+
+            r1 = dot_after([1.0, 2.0, 3.0], [4.0, 5.0, 6.0])
+            r2 = dot_after([1.0, 2.0, 3.0], [4.0, 5.0, 6.0])
+            st = blitzpy.stats().get('__main__.dot_after', {})
+            blitzpy.auto.reset_stats()
+            st_reset = blitzpy.stats().get('__main__.dot_after', {})
+            # Importing `blitzpy.auto` afterwards must still keep `blitzpy.auto()` callable
+            import blitzpy.auto
+            res_again = blitzpy.auto()
+            blitzpy.disable()
+            print(json.dumps({
+                'enabled_before': enabled_before,
+                'enabled_after': enabled_after,
+                'r1': r1, 'r2': r2,
+                't3_hits': st.get('tier3_hits', 0),
+                't3_after_reset': st_reset.get('tier3_hits', 0),
+                'callable_after_subimport': bool(res_again.get('enabled')),
+            }))
+            """
+        )
+        self.assertEqual(proc.returncode, 0, f"STDERR:\n{proc.stderr}\nSTDOUT:\n{proc.stdout}")
+        data = json.loads(proc.stdout)
+        self.assertFalse(data["enabled_before"])
+        self.assertTrue(data["enabled_after"])
+        self.assertAlmostEqual(data["r1"], 32.0, places=10)
+        self.assertAlmostEqual(data["r2"], 32.0, places=10)
+        self.assertGreaterEqual(data["t3_hits"], 1)
+        self.assertEqual(data["t3_after_reset"], 0)
+        self.assertTrue(data["callable_after_subimport"])
 
 
 if __name__ == "__main__":

@@ -48,6 +48,26 @@ import threading
 from types import FrameType, ModuleType
 from typing import Any, Callable, Iterable
 
+class _CallableAutoModule(ModuleType):
+    """Module subclass making `blitzpy.auto(...)` callable even after `import blitzpy.auto`."""
+
+    def __call__(
+        self,
+        include: str | Iterable[str] | None = None,
+        exclude: str | Iterable[str] | None = None,
+        lazy: bool = True,
+        verbose: bool = False,
+        cache_dir: str | Path | None = None,
+    ) -> dict[str, Any]:
+        return self.enable(
+            include=include,
+            exclude=exclude,
+            lazy=lazy,
+            verbose=verbose,
+            cache_dir=cache_dir,
+        )
+
+
 # If blitzpy/__init__.py already loaded the runtime under `blitzpy._auto_impl`,
 # re-export its exact symbols/classes/manager when `import blitzpy.auto` runs,
 # and trigger `enable()` automatically without duplicating classes or state.
@@ -61,6 +81,7 @@ if __name__ == "blitzpy.auto" and "blitzpy._auto_impl" in sys.modules:
     _LazyAutoCallable = _impl._LazyAutoCallable
     _AutoManager = _impl._AutoManager
     __all__ = list(getattr(_impl, "__all__", ()))
+    sys.modules[__name__].__class__ = _CallableAutoModule
     enable()  # type: ignore[name-defined]  # noqa: F821
 else:
     from blitzpy.ai_planner import create_planner
@@ -1564,6 +1585,8 @@ else:
         """Reset live runtime telemetry counters for all auto-accelerated functions."""
         _MANAGER.reset_stats()
 
-    # Zero-config magic: `import blitzpy.auto` enables automatic acceleration immediately!
+    # Zero-config magic: `import blitzpy.auto` enables automatic acceleration immediately
+    # and keeps `blitzpy.auto(...)` callable too!
     if __name__ == "blitzpy.auto":
+        sys.modules[__name__].__class__ = _CallableAutoModule
         enable()
