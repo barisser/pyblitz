@@ -19,6 +19,13 @@ from typing import Callable
 
 from . import opt_simd_scan
 from .models import CompilationPlan, FunctionStaticFacts, TierSpec
+from .opt_affine_lcg import (
+    affine_slice_key,
+    emit_presized_list_reserve,
+    try_emit_affine_hoisted_loop,
+    try_emit_presized_unrolled4_append_loop,
+    try_emit_vectorized_lcg_loop,
+)
 
 
 def _parse_dict_keys(type_str: str) -> list[str] | None:
@@ -183,6 +190,9 @@ class _NativeExprEmitter:
         self.var_bound_list: dict[str, str] = {}  # loop var -> container param p where 0 <= var < _len_p
         self._active_bounded_mod_vars: dict[str, int] = {}  # var -> power-of-2 modulus M (0 <= var < M)
         self._active_proven_counters: set[str] = set()  # var names with proven overflow-free += K
+        self.var_range_bounds: dict[str, tuple[str, str]] = {}  # loop var -> (lo_c, hi_c) in active range loop
+        self.proven_affine_subscripts: set[tuple[str, str]] = set()  # (container, canonical_affine_key)
+        self._active_presized_lists: set[str] = set()  # local_list_vars pre-sized for current loop
         self.iter_dict_map: dict[str, tuple[str, str, list[str]]] = {}  # item_var -> (list_param, idx_var, keys)
         self.iter_scalar_map: dict[str, tuple[str, str, str]] = {}  # item_var -> (list_param, idx_var, elem_type)
         self.tmp_counter = 0
@@ -653,6 +663,10 @@ class _NativeExprEmitter:
 
     def _is_proven_in_bounds(self, container_var: str, node: ast.expr) -> bool:
         """True iff `node` is statically proven to satisfy `0 <= node < _len_{container_var}`."""
+        if self.tier == 3 and self.proven_affine_subscripts:
+            akey = affine_slice_key(node)
+            if akey is not None and (container_var, akey) in self.proven_affine_subscripts:
+                return True
         if not isinstance(node, ast.Name) or node.id not in self.nonneg_loop_vars:
             return False
         bound_p = self.var_bound_list.get(node.id)
@@ -1399,6 +1413,8 @@ class _NativeExprEmitter:
                 else:
                     self.var_bound_list.pop(ivar, None)
 
+                added_presized: set[str] = set()
+
                 def _restore_loop_bounds() -> None:
                     if added_nonneg:
                         self.nonneg_loop_vars.discard(ivar)
@@ -1406,6 +1422,8 @@ class _NativeExprEmitter:
                         self.var_bound_list.pop(ivar, None)
                     else:
                         self.var_bound_list[ivar] = prev_bound_entry
+                    if added_presized:
+                        self._active_presized_lists.difference_update(added_presized)
 
                 if self.parallel_slice_mode and not self._outer_loop_sliced and len(rargs) <= 2:
                     self._outer_loop_sliced = True
@@ -1494,18 +1512,25 @@ class _NativeExprEmitter:
                         self._emit("}")
                         _restore_loop_bounds()
                         return
-                    if self.parallel_slice_mode == "strided":
-                        self._emit(
-                            f"for (int64_t {ivar} = (int64_t)({start_c}) + (int64_t)_par_tid; {ivar} < {stop_tmp}; {ivar} += (int64_t)_par_nt) {{"
-                        )
-                    else:
-                        cs = self._next_tmp("cs")
-                        ce = self._next_tmp("ce")
-                        self._emit(f"const int64_t {cs} = (int64_t)({start_c}) + ((({stop_tmp} - (int64_t)({start_c})) * (int64_t)_par_tid) / (int64_t)_par_nt);")
-                        self._emit(f"const int64_t {ce} = (int64_t)({start_c}) + ((({stop_tmp} - (int64_t)({start_c})) * ((int64_t)_par_tid + 1)) / (int64_t)_par_nt);")
-                        if self.simd_pragmas:
-                            self._emit("#pragma clang loop vectorize(enable) interleave(enable)")
-                        self._emit(f"for (int64_t {ivar} = {cs}; {ivar} < {ce}; {ivar} += (int64_t)({step_c})) {{")
+
+                    def _emit_par_header(st_expr: str) -> None:
+                        if self.parallel_slice_mode == "strided":
+                            self._emit(
+                                f"for (int64_t {ivar} = (int64_t)({st_expr}) + (int64_t)_par_tid; {ivar} < {stop_tmp}; {ivar} += (int64_t)_par_nt) {{"
+                            )
+                        else:
+                            cs = self._next_tmp("cs")
+                            ce = self._next_tmp("ce")
+                            self._emit(f"const int64_t {cs} = (int64_t)({st_expr}) + ((({stop_tmp} - (int64_t)({st_expr})) * (int64_t)_par_tid) / (int64_t)_par_nt);")
+                            self._emit(f"const int64_t {ce} = (int64_t)({st_expr}) + ((({stop_tmp} - (int64_t)({st_expr})) * ((int64_t)_par_tid + 1)) / (int64_t)_par_nt);")
+                            if self.simd_pragmas:
+                                self._emit("#pragma clang loop vectorize(enable) interleave(enable)")
+                            self._emit(f"for (int64_t {ivar} = {cs}; {ivar} < {ce}; {ivar} += (int64_t)({step_c})) {{")
+
+                    if try_emit_affine_hoisted_loop(self, stmt, ivar, start_c, stop_tmp, _emit_par_header):
+                        _restore_loop_bounds()
+                        return
+                    _emit_par_header(start_c)
                 elif len(rargs) == 3:
                     if const_step is not None:
                         if const_step == 0:
@@ -1532,12 +1557,17 @@ class _NativeExprEmitter:
                         _restore_loop_bounds()
                         return
 
+                    # Optimization 4C (fast boxed): pre-sized 4-way unrolled Tier 3 boxed `out.append(expr)` loop
+                    if try_emit_presized_unrolled4_append_loop(self, stmt, ivar, start_is_zero, stop_tmp):
+                        _restore_loop_bounds()
+                        return
+
                     # Optimization 2A: Entry-hoisted __int128 interval proof for sum-of-squares / linear range loops
                     if self.checked_overflow and self._try_emit_int128_proven_range_loop(stmt, ivar, start_c, stop_tmp):
                         _restore_loop_bounds()
                         return
 
-                    # Optimization 2B: Bounded power-of-2 modulo strength reduction + proven loop counters
+                    # Optimization 2B + 4B: Bounded power-of-2 modulo strength reduction + 8-lane skip-ahead LCG + proven counters
                     if self.checked_overflow and not self._active_bounded_mod_vars and not self._active_proven_counters:
                         bmod, pcnts = self._analyze_loop_proofs(stmt.body, ivar)
                         if bmod or pcnts:
@@ -1560,12 +1590,13 @@ class _NativeExprEmitter:
                             prev_pcnts = self._active_proven_counters
                             self._active_bounded_mod_vars = bmod
                             self._active_proven_counters = set(pcnts.keys())
-                            self._emit(f"for (int64_t {ivar} = {st_tmp}; {ivar} < {stop_tmp}; {ivar}++) {{")
-                            self.indent += 1
-                            for s in stmt.body:
-                                self.emit_stmt(s)
-                            self.indent -= 1
-                            self._emit("}")
+                            if not try_emit_vectorized_lcg_loop(self, stmt, ivar, st_tmp, stop_tmp, cnt_tmp, bmod, pcnts):
+                                self._emit(f"for (int64_t {ivar} = {st_tmp}; {ivar} < {stop_tmp}; {ivar}++) {{")
+                                self.indent += 1
+                                for s in stmt.body:
+                                    self.emit_stmt(s)
+                                self.indent -= 1
+                                self._emit("}")
                             self._active_bounded_mod_vars = prev_bmod
                             self._active_proven_counters = prev_pcnts
                             self.indent -= 1
@@ -1584,11 +1615,27 @@ class _NativeExprEmitter:
                             _restore_loop_bounds()
                             return
 
-                    if self.simd_pragmas:
-                        self._emit("#pragma clang loop vectorize(enable) interleave(enable)")
-                    self._emit(
-                        f"for (int64_t {ivar} = (int64_t)({start_c}); {ivar} < {stop_tmp}; {ivar} += (int64_t)({step_c})) {{"
-                    )
+                    # Optimization 4C (general): Pre-size output list buffers once before unit-step range loops
+                    pst_tmp, newly_presized = emit_presized_list_reserve(self, stmt, start_c, stop_tmp)
+                    if newly_presized:
+                        added_presized = newly_presized
+                        self._active_presized_lists.update(newly_presized)
+                    eff_start_c = pst_tmp if pst_tmp is not None else start_c
+                    want_simd = self.simd_pragmas or bool(newly_presized and self.use_unpacked_buffers and self.tier == 3)
+
+                    def _emit_seq_header(st_expr: str) -> None:
+                        if want_simd:
+                            self._emit("#pragma clang loop vectorize(enable) interleave(enable)")
+                        self._emit(
+                            f"for (int64_t {ivar} = (int64_t)({st_expr}); {ivar} < {stop_tmp}; {ivar} += (int64_t)({step_c})) {{"
+                        )
+
+                    # Optimization 4A: Entry-hoisted affine subscript bounds proofs (Tier 3)
+                    if try_emit_affine_hoisted_loop(self, stmt, ivar, eff_start_c, stop_tmp, _emit_seq_header):
+                        _restore_loop_bounds()
+                        return
+
+                    _emit_seq_header(eff_start_c)
                 self.indent += 1
                 for s in stmt.body:
                     self.emit_stmt(s)
@@ -1747,12 +1794,13 @@ class _NativeExprEmitter:
             elem_t = self.local_list_vars[lv]
             c_et = _c_scalar_type(elem_t)
             val, _ = self.emit_expr(stmt.value.args[0])
-            self._emit(f"if (__builtin_expect(_outlen_{lv} >= _outcap_{lv}, 0)) {{")
-            self._emit(f"    _outcap_{lv} *= 2;")
-            self._emit(f"    {c_et} *_nb = ({c_et} *)realloc(_outbuf_{lv}, (size_t)_outcap_{lv} * sizeof({c_et}));")
-            self._emit(f"    if (!_nb) {{ free(_outbuf_{lv}); return DEOPT_TYPE; }}")
-            self._emit(f"    _outbuf_{lv} = _nb;")
-            self._emit("}")
+            if lv not in self._active_presized_lists:
+                self._emit(f"if (__builtin_expect(_outlen_{lv} >= _outcap_{lv}, 0)) {{")
+                self._emit(f"    _outcap_{lv} *= 2;")
+                self._emit(f"    {c_et} *_nb = ({c_et} *)realloc(_outbuf_{lv}, (size_t)_outcap_{lv} * sizeof({c_et}));")
+                self._emit(f"    if (!_nb) {{ free(_outbuf_{lv}); return DEOPT_TYPE; }}")
+                self._emit(f"    _outbuf_{lv} = _nb;")
+                self._emit("}")
             self._emit(f"_outbuf_{lv}[_outlen_{lv}++] = ({c_et})({val});")
             return
 
