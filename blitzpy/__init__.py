@@ -9,6 +9,7 @@ import threading
 from types import ModuleType
 from typing import Any, Iterable
 
+from ._version import __version__
 from .artifact_builder import build_aot_artifact
 from .compiler import SpeculativeCompiler
 from .decorator import spec_compile
@@ -137,6 +138,7 @@ auto = _AutoEntrypoint()
 
 
 __all__ = [
+    "__version__",
     "CompilationPlan",
     "CompiledFunction",
     "FunctionStaticFacts",

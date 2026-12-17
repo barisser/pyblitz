@@ -249,13 +249,17 @@ def generate_auto_fuzz_cases(
         args = tuple(_sample_arg_for_type(ptypes.get(p, "f64"), "nan_inf", 5, rng) for p in facts.params)
         cases.append(TestCase("fuzz_nan_inf_trap", "numeric_trap", args, float_rtol=1e-7))
 
-    # Integer overflow trap
+    # Integer overflow trap (avoid huge positive loop counts so Tier 0 Python finishes instantly)
     if facts.int_overflow_risk:
-        # Keep loop count small if second arg is count/n so Python fallback finishes instantly
+        small_count_params = {"count", "steps", "k", "m"}
+        single_range_bound = facts.uses_range_loops and len(facts.params) == 1
         ov_args = []
         for idx, p in enumerate(facts.params):
             pt = ptypes.get(p, "i64")
-            if pt == "i64" and p in ("count", "steps", "k", "m"):
+            if pt == "i64" and single_range_bound:
+                # Negative >64-bit bigint: triggers DEOPT_OVERFLOW while range(n) runs 0 iterations!
+                ov_args.append(-(2**70))
+            elif pt == "i64" and p in small_count_params:
                 ov_args.append(5)
             elif pt == "i64" and idx == 0:
                 ov_args.append(2**35)

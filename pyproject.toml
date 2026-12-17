@@ -1,24 +1,75 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "blitzpy"
-version = "0.2.0"
-description = "AI-guided multi-tier speculative AOT compiler for Python (SIMD + multi-core C extensions with safe fallback)"
-readme = "README.md"
+dynamic = ["version"]
+description = "Soundness-preserving, AI-guided multi-tier speculative AOT compiler for Python (SIMD + multi-core C extensions with safe fallback)"
+readme = {file = "README.md", content-type = "text/markdown"}
 requires-python = ">=3.11"
-license = {text = "MIT"}
-keywords = ["compiler", "aot", "simd", "performance", "python", "c-extension", "speculative"]
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+    {name = "blitzpy contributors"},
+]
+keywords = [
+    "compiler",
+    "aot",
+    "jit",
+    "simd",
+    "performance",
+    "python",
+    "c-extension",
+    "speculative",
+    "multithreading",
+]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: MacOS :: MacOS X",
+    "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Topic :: Scientific/Engineering",
     "Topic :: Software Development :: Compilers",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Typing :: Typed",
 ]
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "build>=1.0",
+    "pytest>=8.0",
+    "twine>=5.0",
+]
+bench = [
+    "cython>=3.0",
+    "mypy>=1.10",
+    "numba>=0.60",
+    "numpy>=1.26",
+]
+
+[project.urls]
+Homepage = "https://github.com/barisser/blitzpy"
+Repository = "https://github.com/barisser/blitzpy"
+Issues = "https://github.com/barisser/blitzpy/issues"
+Documentation = "https://github.com/barisser/blitzpy#readme"
 
 [project.scripts]
 blitzpy = "blitzpy.cli:main"
 
+[tool.setuptools.dynamic]
+version = {attr = "blitzpy._version.__version__"}
+
 [tool.setuptools.packages.find]
 include = ["blitzpy*"]
+
+[tool.setuptools.package-data]
+blitzpy = ["py.typed"]

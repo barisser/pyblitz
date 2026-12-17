@@ -9,10 +9,12 @@ import os
 from pathlib import Path
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 from typing import Any
 
+from ._version import __version__
 from .artifact_builder import build_aot_artifact
 from .c_ref_bench import load_handwritten_c_ref
 from .compiler import SpeculativeCompiler
@@ -360,6 +362,12 @@ def main(argv: list[str] | None = None) -> int:
         prog="blitzpy",
         description="AI-guided multi-tier speculative AOT compiler for Python",
     )
+    parser.add_argument(
+        "-V",
+        "--version",
+        action="version",
+        version=f"%(prog)s {__version__}",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
     # blitzpy build <script.py> -o <out_dir> [--as-module] [--canary N]
@@ -475,7 +483,16 @@ def main(argv: list[str] | None = None) -> int:
         return inspect_artifact_cli(args.artifact_dir)
 
     if args.command == "check":
-        from benchmarks.regression_gate import run_regression_gate
+        try:
+            from benchmarks.regression_gate import run_regression_gate
+        except ModuleNotFoundError:
+            print(
+                "Error: `blitzpy check` requires the source repository checkout (the `benchmarks/` suite "
+                "is not bundled in the installed wheel).\n"
+                "Use `blitzpy bench` to run the built-in compiler verification & benchmark suite.",
+                file=sys.stderr,
+            )
+            return 2
 
         return run_regression_gate(
             max_regression_pct=args.max_regression_pct,

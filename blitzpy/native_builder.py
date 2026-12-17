@@ -10,6 +10,7 @@ from pathlib import Path
 import platform
 import subprocess
 import sysconfig
+import tempfile
 import threading
 import time
 from types import ModuleType
@@ -28,6 +29,27 @@ from .models import CompilationPlan, CompiledFunction, FunctionStaticFacts
 _KEY_LOCKS_GUARD = threading.Lock()
 _KEY_LOCKS: dict[str, threading.Lock] = {}
 _LOAD_LOCK = threading.Lock()
+
+
+def resolve_cache_dir(cache_dir: str | Path | None = None) -> Path:
+    """Resolve a writable cache directory without ever writing into site-packages."""
+    if cache_dir is not None:
+        return Path(cache_dir).expanduser()
+    env_dir = os.environ.get("BLITZPY_CACHE_DIR", "").strip()
+    if env_dir:
+        return Path(env_dir).expanduser()
+    try:
+        cwd = Path.cwd()
+        cwd_cache = cwd / ".blitzpy_cache"
+        if cwd_cache.exists():
+            if os.access(cwd_cache, os.W_OK):
+                return cwd_cache
+        elif os.access(cwd, os.W_OK):
+            return cwd_cache
+    except OSError:
+        pass
+    uid = getattr(os, "getuid", lambda: "user")()
+    return Path(tempfile.gettempdir()) / f"blitzpy_cache_{uid}"
 
 
 def _get_thread_lock(lock_key: str) -> threading.Lock:

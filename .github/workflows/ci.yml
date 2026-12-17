@@ -29,8 +29,8 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Install blitzpy (editable, no third-party deps)
-        run: pip install --no-build-isolation -e .
+      - name: Install blitzpy (editable, zero runtime deps)
+        run: pip install -e .
 
       - name: Run full unit, trap soundness, and concurrency test suite
         run: python3 -m unittest discover -s tests -v

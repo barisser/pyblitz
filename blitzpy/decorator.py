@@ -83,7 +83,7 @@ def spec_compile(
     *,
     provider: str = "offline",
     model: str | None = None,
-    cache_dir: str | Path = ".blitzpy_cache",
+    cache_dir: str | Path | None = None,
     tier3_confidence_threshold: float = 0.90,
     trust_elide_entry_gates: bool = False,
     lazy: bool = False,

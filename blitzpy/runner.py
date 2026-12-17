@@ -65,7 +65,7 @@ def run_python_script(
     script_path: str | Path,
     provider: str = "offline",
     model: str | None = None,
-    cache_dir: str | Path = ".blitzpy_cache",
+    cache_dir: str | Path | None = None,
     compare_cpython: bool = True,
     rebuild: bool = False,
 ) -> ScriptRunResult:

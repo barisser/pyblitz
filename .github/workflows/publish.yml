@@ -1,0 +1,109 @@
+name: Publish blitzpy to PyPI
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Publish target (testpypi or pypi)"
+        required: true
+        default: "testpypi"
+        type: choice
+        options:
+          - testpypi
+          - pypi
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install clang
+        run: sudo apt-get update && sudo apt-get install -y clang
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build sdist and wheel
+        run: |
+          python -m pip install --upgrade pip build twine
+          python -m build --outdir dist/
+          twine check dist/*
+
+      - name: Smoke-test installed wheel outside repository
+        run: |
+          python -m venv /tmp/blitzpy-wheel-smoke
+          /tmp/blitzpy-wheel-smoke/bin/pip install dist/blitzpy-*.whl
+          cat <<'EOF' > /tmp/blitzpy_smoke.py
+          import blitzpy
+          assert blitzpy.__version__
+
+          @blitzpy.jit
+          def dot(a, b):
+              total = 0.0
+              for i in range(len(a)):
+                  total += a[i] * b[i]
+              return total
+
+          res = dot([1.0, 2.0, 3.0], [4.0, 5.0, 6.0])
+          assert abs(res - 32.0) < 1e-12, res
+          assert dot.stats()["tier3_hits"] == 1, dot.stats()
+          print("Wheel smoke test OK:", blitzpy.__version__, res)
+          EOF
+          cd /tmp
+          /tmp/blitzpy-wheel-smoke/bin/blitzpy --version
+          /tmp/blitzpy-wheel-smoke/bin/python /tmp/blitzpy_smoke.py
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish-testpypi:
+    needs: build-and-verify
+    if: github.event_name == 'workflow_dispatch' && inputs.target == 'testpypi'
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/p/blitzpy
+    permissions:
+      id-token: write
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - name: Publish to TestPyPI (Trusted Publishing)
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+
+  publish-pypi:
+    needs: build-and-verify
+    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.target == 'pypi')
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/blitzpy
+    permissions:
+      id-token: write
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - name: Publish to PyPI (Trusted Publishing)
+        uses: pypa/gh-action-pypi-publish@release/v1

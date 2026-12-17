@@ -12,7 +12,7 @@ from typing import Any, Callable
 from .ai_planner import create_planner
 from .c_codegen import build_tier3_kernel_signature
 from .models import CompiledFunction
-from .native_builder import build_native_extension, load_built_extension
+from .native_builder import build_native_extension, load_built_extension, resolve_cache_dir
 from .static_analyzer import analyze_function
 from .verifier import TestCase, probe_so_in_subprocess, verify_compiled_function
 
@@ -24,7 +24,7 @@ class SpeculativeCompiler:
         self,
         provider: str = "offline",
         model: str | None = None,
-        cache_dir: str | Path = ".blitzpy_cache",
+        cache_dir: str | Path | None = None,
         tier3_confidence_threshold: float = 0.90,
         trust_elide_entry_gates: bool = False,
         rebuild: bool = False,
@@ -33,7 +33,7 @@ class SpeculativeCompiler:
     ) -> None:
         self.provider = provider
         self.model = model
-        self.cache_dir = Path(cache_dir)
+        self.cache_dir = resolve_cache_dir(cache_dir)
         self.tier3_threshold = tier3_confidence_threshold
         self.trust_elide_entry_gates = trust_elide_entry_gates
         self.rebuild = rebuild
