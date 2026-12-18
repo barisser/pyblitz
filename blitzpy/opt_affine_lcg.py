@@ -444,6 +444,33 @@ def try_emit_affine_hoisted_loop(
 # ============================================================================
 
 _LCG_LANES = 8
+LCG_PAR_THRESHOLD = 16384
+
+_LCG_JUMP_C_HELPER = """static inline uint64_t _blitzpy_lcg_jump(
+    uint64_t x, uint64_t a, uint64_t b, uint64_t mask, uint64_t steps
+) {
+    uint64_t a_res = 1ULL & mask;
+    uint64_t b_res = 0ULL;
+    uint64_t a_pow = a & mask;
+    uint64_t b_pow = b & mask;
+    while (steps > 0ULL) {
+        if (steps & 1ULL) {
+            a_res = (a_pow * a_res) & mask;
+            b_res = (a_pow * b_res + b_pow) & mask;
+        }
+        b_pow = (a_pow * b_pow + b_pow) & mask;
+        a_pow = (a_pow * a_pow) & mask;
+        steps >>= 1;
+    }
+    return (a_res * (x & mask) + b_res) & mask;
+}
+"""
+
+
+def lcg_jump_py(x: int, a: int, b: int, modulus: int, steps: int) -> int:
+    """Reference exact O(log steps) affine LCG jump-ahead mod `modulus`."""
+    ak, bk = pow_lcg(a, b, steps, modulus)
+    return (ak * (x % modulus) + bk) % modulus
 
 
 def compose_lcg(steps: list[tuple[int, int]], modulus: int) -> tuple[int, int]:
@@ -720,6 +747,7 @@ def try_emit_vectorized_lcg_loop(
     q_var = emitter._next_tmp("q")
     nvec_var = emitter._next_tmp("nvec")
     ibase_var = emitter._next_tmp("ib") if ivar_read else ""
+    captured_outer_vars: dict[str, str] = {}
 
     def _emit_lane_expr(node: ast.expr, cur_st: int) -> tuple[str, str] | None:
         if isinstance(node, ast.Constant):
@@ -745,6 +773,7 @@ def try_emit_vectorized_lcg_loop(
                 return temp_lane_vars[nm], temp_types[nm]
             vt = emitter.var_types.get(nm)
             if vt in ("i64", "f64"):
+                captured_outer_vars[nm] = "double" if vt == "f64" else "int64_t"
                 return nm, vt
             return None
 
@@ -914,6 +943,9 @@ def try_emit_vectorized_lcg_loop(
         a1, b1 = compose_lcg(rotated, mod_val)
         stage_jumps[st_idx] = pow_lcg(a1, b1, _LCG_LANES, mod_val)
 
+    # Compute exact single-iteration affine map (A_iter, B_iter) mod M for O(log k) jump-ahead
+    a_iter, b_iter = compose_lcg(lcg_steps, mod_val)
+
     # Leave >= 1 iteration for the scalar tail whenever local temps are assigned,
     # guaranteeing every post-loop local variable matches CPython bit-for-bit!
     if local_temps_order:
@@ -921,8 +953,158 @@ def try_emit_vectorized_lcg_loop(
     else:
         emitter._emit(f"const uint64_t {nvec_var} = (uint64_t)({cnt_tmp} / (unsigned __int128){_LCG_LANES}ULL);")
 
-    emitter._emit(f"if ({nvec_var} > 0) {{")
-    emitter.indent += 1
+    # Multi-core jump-ahead 8-lane dispatch for large additive counter LCG reductions (>= LCG_PAR_THRESHOLD)
+    can_parallel = bool(
+        getattr(emitter, "allow_parallel_lcg", False)
+        and emitter.parallel_slice_mode is None
+        and used_counters
+    )
+    zeros = ", ".join(["0"] * _LCG_LANES)
+
+    if can_parallel:
+        file_code: list[str] = getattr(emitter, "file_scope_code", None)
+        if file_code is None:
+            file_code = []
+            emitter.file_scope_code = file_code
+        if not getattr(emitter, "_emitted_lcg_jump_helper", False):
+            file_code.append(_LCG_JUMP_C_HELPER)
+            emitter._emitted_lcg_jump_helper = True
+
+        uid = emitter._next_tmp("lcgp")
+        ctx_type = f"_{uid}_Ctx"
+        worker_fn = f"_{uid}_worker"
+
+        struct_lines = [
+            f"typedef struct {{",
+            f"    uint64_t x_init;",
+            f"    uint64_t nvec;",
+        ]
+        if ivar_read:
+            struct_lines.append("    int64_t st_base;")
+        for cap_nm, cap_ct in sorted(captured_outer_vars.items()):
+            struct_lines.append(f"    {cap_ct} cap_{cap_nm};")
+        for cname in used_counters:
+            struct_lines.append(f"    int64_t partials_{cname}[BLITZPY_MAX_THREADS];")
+        struct_lines.append(f"}} {ctx_type};\n")
+
+        w_lines: list[str] = [
+            f"static void {worker_fn}(void *_bp_vctx, int _bp_tid, int _bp_nt) {{",
+            "#ifdef __clang__",
+            "    #pragma clang fp contract(off)",
+            "#endif",
+            f"    {ctx_type} *_bp_c = ({ctx_type} *)_bp_vctx;",
+            "    const uint64_t _bp_bs = (uint64_t)(((unsigned __int128)_bp_c->nvec * (unsigned __int128)(uint64_t)_bp_tid) / (unsigned __int128)(uint64_t)_bp_nt);",
+            "    const uint64_t _bp_be = (uint64_t)(((unsigned __int128)_bp_c->nvec * (unsigned __int128)(uint64_t)(_bp_tid + 1)) / (unsigned __int128)(uint64_t)_bp_nt);",
+            "    if (_bp_bs >= _bp_be) {",
+        ]
+        for cname in used_counters:
+            w_lines.append(f"        _bp_c->partials_{cname}[_bp_tid] = 0;")
+        w_lines.append("        return;")
+        w_lines.append("    }")
+        w_lines.append(
+            f"    const uint64_t _bp_xs = _blitzpy_lcg_jump(_bp_c->x_init, {a_iter}ULL, {b_iter}ULL, {mask_val}ULL, _bp_bs * (uint64_t){_LCG_LANES}ULL);"
+        )
+        if ivar_read:
+            w_lines.append(f"    const int64_t {st_tmp} = _bp_c->st_base;")
+        for cap_nm, cap_ct in sorted(captured_outer_vars.items()):
+            w_lines.append(f"    const {cap_ct} {cap_nm} = _bp_c->cap_{cap_nm};")
+        for st_idx in tracked_stages:
+            w_lines.append(f"    {lane_c_type} {stream_vars[st_idx]}[{_LCG_LANES}];")
+        w_lines.append("    {")
+        w_lines.append(f"        {lane_c_type} _bp_ic = ({lane_c_type})_bp_xs;")
+        w_lines.append(f"        for (int {k_var} = 0; {k_var} < {_LCG_LANES}; {k_var}++) {{")
+        if 0 in stream_vars:
+            w_lines.append(f"            {stream_vars[0]}[{k_var}] = _bp_ic;")
+        for s_idx, (a_v, b_v) in enumerate(lcg_steps, start=1):
+            a_m = a_v % mod_val
+            b_m = b_v % mod_val
+            w_lines.append(
+                f"            _bp_ic = (({lane_c_type}){a_m}{lit_sfx} * _bp_ic + ({lane_c_type}){b_m}{lit_sfx}) & ({lane_c_type}){mask_val}{lit_sfx};"
+            )
+            if s_idx in stream_vars:
+                w_lines.append(f"            {stream_vars[s_idx]}[{k_var}] = _bp_ic;")
+        w_lines.append("        }")
+        w_lines.append("    }")
+        for cname in used_counters:
+            w_lines.append(f"    int64_t {acc_vars[cname]}[{_LCG_LANES}] = {{{zeros}}};")
+        w_lines.append("    const uint64_t _bp_nb = _bp_be - _bp_bs;")
+        w_lines.append(f"    for (uint64_t {q_var} = 0; {q_var} < _bp_nb; {q_var}++) {{")
+        if ivar_read:
+            w_lines.append(
+                f"        const int64_t {ibase_var} = (int64_t)((__int128){st_tmp} + (__int128)(_bp_bs + {q_var}) * {_LCG_LANES});"
+            )
+        w_lines.append("#ifdef __clang__")
+        w_lines.append("        #pragma clang loop vectorize(enable)")
+        w_lines.append("#endif")
+        w_lines.append(f"        for (int {k_var} = 0; {k_var} < {_LCG_LANES}; {k_var}++) {{")
+        for ln in lane_body_lines:
+            w_lines.append(f"            {ln}")
+        for st_idx in tracked_stages:
+            aj, bj = stage_jumps[st_idx]
+            sv = stream_vars[st_idx]
+            w_lines.append(
+                f"            {sv}[{k_var}] = (({lane_c_type}){aj}{lit_sfx} * {sv}[{k_var}] + ({lane_c_type}){bj}{lit_sfx}) & ({lane_c_type}){mask_val}{lit_sfx};"
+            )
+        w_lines.append("        }")
+        w_lines.append("    }")
+        for cname in used_counters:
+            w_lines.append(f"    int64_t _bp_sum_{cname} = 0;")
+            w_lines.append(f"    for (int {k_var} = 0; {k_var} < {_LCG_LANES}; {k_var}++) _bp_sum_{cname} += {acc_vars[cname]}[{k_var}];")
+            w_lines.append(f"    _bp_c->partials_{cname}[_bp_tid] = _bp_sum_{cname};")
+        w_lines.append("}\n")
+
+        file_code.append("\n".join(struct_lines) + "\n" + "\n".join(w_lines))
+
+        ctx_var = emitter._next_tmp("lcg_ctx")
+        nt_var = emitter._next_tmp("lcg_nt")
+        used_pool_var = emitter._next_tmp("lcg_pool")
+        t_var = emitter._next_tmp("t")
+
+        emitter._emit(f"if ({nvec_var} > 0) {{")
+        emitter.indent += 1
+        emitter._emit(f"if ({cnt_tmp} >= (unsigned __int128){LCG_PAR_THRESHOLD}ULL) {{")
+        emitter.indent += 1
+        emitter._emit(f"{ctx_type} {ctx_var};")
+        emitter._emit(f"{ctx_var}.x_init = (uint64_t){lcg_var};")
+        emitter._emit(f"{ctx_var}.nvec = {nvec_var};")
+        if ivar_read:
+            emitter._emit(f"{ctx_var}.st_base = {st_tmp};")
+        for cap_nm, _cap_ct in sorted(captured_outer_vars.items()):
+            emitter._emit(f"{ctx_var}.cap_{cap_nm} = {cap_nm};")
+        emitter._emit(f"int {nt_var} = 0;")
+        emitter._emit(f"int {used_pool_var} = 0;")
+        emitter._emit("Py_BEGIN_ALLOW_THREADS")
+        emitter._emit(f"{nt_var} = _blitzpy_pool_run({worker_fn}, &{ctx_var}, BLITZPY_MAX_THREADS);")
+        emitter._emit(f"if ({nt_var} > 0) {{")
+        emitter.indent += 1
+        emitter._emit(f"{used_pool_var} = 1;")
+        emitter.indent -= 1
+        emitter._emit("} else {")
+        emitter.indent += 1
+        emitter._emit(f"{worker_fn}(&{ctx_var}, 0, 1);")
+        emitter._emit(f"{nt_var} = 1;")
+        emitter.indent -= 1
+        emitter._emit("}")
+        emitter._emit("Py_END_ALLOW_THREADS")
+        emitter._emit(f"if ({used_pool_var}) {{ BLITZPY_STAT_INC(_stat_parallel_hits); }}")
+        emitter._emit(f"for (int {t_var} = 0; {t_var} < {nt_var}; {t_var}++) {{")
+        emitter.indent += 1
+        for cname in used_counters:
+            emitter._emit(
+                f"if (__builtin_add_overflow({cname}, {ctx_var}.partials_{cname}[{t_var}], &{cname})) return DEOPT_OVERFLOW;"
+            )
+        emitter.indent -= 1
+        emitter._emit("}")
+        emitter._emit(
+            f"{lcg_var} = (int64_t)_blitzpy_lcg_jump((uint64_t){lcg_var}, {a_iter}ULL, {b_iter}ULL, {mask_val}ULL, {nvec_var} * (uint64_t){_LCG_LANES}ULL);"
+        )
+        emitter.indent -= 1
+        emitter._emit("} else {")
+        emitter.indent += 1
+    else:
+        emitter._emit(f"if ({nvec_var} > 0) {{")
+        emitter.indent += 1
+
     emitter._emit("#ifdef __clang__")
     emitter._emit("#pragma clang fp contract(off)")
     emitter._emit("#endif")
@@ -951,7 +1133,6 @@ def try_emit_vectorized_lcg_loop(
     emitter.indent -= 1
     emitter._emit("}")
 
-    zeros = ", ".join(["0"] * _LCG_LANES)
     for cname in used_counters:
         emitter._emit(f"int64_t {acc_vars[cname]}[{_LCG_LANES}] = {{{zeros}}};")
 
@@ -965,7 +1146,9 @@ def try_emit_vectorized_lcg_loop(
             f"const int64_t {ibase_var} = (int64_t)((__int128){st_tmp} + (__int128){q_var} * {_LCG_LANES});"
         )
     emitter._emit(f"{last_st_var} = {final_stream}[{_LCG_LANES - 1}];")
+    emitter._emit("#ifdef __clang__")
     emitter._emit("#pragma clang loop vectorize(enable)")
+    emitter._emit("#endif")
     emitter._emit(f"for (int {k_var} = 0; {k_var} < {_LCG_LANES}; {k_var}++) {{")
     emitter.indent += 1
     for ln in lane_body_lines:
@@ -985,6 +1168,9 @@ def try_emit_vectorized_lcg_loop(
         emitter._emit(f"for (int {k_var} = 0; {k_var} < {_LCG_LANES}; {k_var}++) {cname} += {acc_vars[cname]}[{k_var}];")
     emitter._emit(f"{lcg_var} = (int64_t){last_st_var};")
 
+    if can_parallel:
+        emitter.indent -= 1
+        emitter._emit("}")
     emitter.indent -= 1
     emitter._emit("}")
 
