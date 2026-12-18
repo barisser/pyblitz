@@ -8,6 +8,7 @@ __pycache__/
 .bench_venv/
 dist/
 build/
+site/
 *.egg-info/
 .venv/
 .pytest_cache/

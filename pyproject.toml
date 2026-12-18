@@ -60,7 +60,7 @@ bench = [
 Homepage = "https://github.com/barisser/pyblitz"
 Repository = "https://github.com/barisser/pyblitz"
 Issues = "https://github.com/barisser/pyblitz/issues"
-Documentation = "https://github.com/barisser/pyblitz#readme"
+Documentation = "https://barisser.github.io/pyblitz/"
 
 [project.scripts]
 pyblitz = "pyblitz.cli:main"
