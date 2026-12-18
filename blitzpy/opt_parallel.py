@@ -63,8 +63,61 @@ def _has_transcendental_call(fn_node: ast.FunctionDef) -> bool:
     return False
 
 
-def emit_spin_pool_runtime() -> str:
+def emit_spin_pool_runtime(include_simd_math_trampolines: bool = True) -> str:
     """Emit the C11 wait-free spin-then-park persistent worker pool runtime."""
+    simd_math_trampolines = (
+        """
+#ifdef BLITZPY_HAS_SIMD_MATH
+typedef struct {
+    const double *xs;
+    Py_ssize_t lo;
+    Py_ssize_t hi;
+    double bias;
+    int unchecked;
+    double partials[BLITZPY_MAX_THREADS];
+} _BlitzpyExpSumParCtx;
+
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((unused))
+#endif
+static void _blitzpy_exp_sum_par_trampoline(void *vctx, int tid, int nt) {
+    _BlitzpyExpSumParCtx *c = (_BlitzpyExpSumParCtx *)vctx;
+    Py_ssize_t n = c->hi - c->lo;
+    Py_ssize_t cs = c->lo + (n * (Py_ssize_t)tid) / (Py_ssize_t)nt;
+    Py_ssize_t ce = c->lo + (n * (Py_ssize_t)(tid + 1)) / (Py_ssize_t)nt;
+    if (c->unchecked) {
+        c->partials[tid] = _blitzpy_fast_exp_sum_unchecked_f64(c->xs + cs, ce - cs, c->bias);
+    } else {
+        c->partials[tid] = _blitzpy_fast_exp_sum_f64(c->xs, cs, ce, c->bias);
+    }
+}
+
+typedef struct {
+    const double *xs;
+    Py_ssize_t n;
+    double maxs[BLITZPY_MAX_THREADS];
+    double sums[BLITZPY_MAX_THREADS];
+    ExecStatus statuses[BLITZPY_MAX_THREADS];
+} _BlitzpyOnlineLseParCtx;
+
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((unused))
+#endif
+static void _blitzpy_online_lse_par_trampoline(void *vctx, int tid, int nt) {
+    _BlitzpyOnlineLseParCtx *c = (_BlitzpyOnlineLseParCtx *)vctx;
+    Py_ssize_t cs = (c->n * (Py_ssize_t)tid) / (Py_ssize_t)nt;
+    Py_ssize_t ce = (c->n * (Py_ssize_t)(tid + 1)) / (Py_ssize_t)nt;
+    double m = 0.0, s = 0.0;
+    ExecStatus st = _blitzpy_fast_online_max_exp_f64(c->xs + cs, ce - cs, &m, &s);
+    c->maxs[tid] = m;
+    c->sums[tid] = s;
+    c->statuses[tid] = st;
+}
+#endif
+"""
+        if include_simd_math_trampolines
+        else ""
+    )
     return f"""#include <unistd.h>
 #include <sched.h>
 
@@ -264,55 +317,7 @@ static int _blitzpy_pool_run(_blitzpy_work_fn fn, void *ctx, int nt) {{
     pthread_mutex_unlock(&_par_dispatch_mu);
     return eff_nt;
 }}
-
-#ifdef BLITZPY_HAS_SIMD_MATH
-typedef struct {{
-    const double *xs;
-    Py_ssize_t lo;
-    Py_ssize_t hi;
-    double bias;
-    int unchecked;
-    double partials[BLITZPY_MAX_THREADS];
-}} _BlitzpyExpSumParCtx;
-
-#if defined(__GNUC__) || defined(__clang__)
-__attribute__((unused))
-#endif
-static void _blitzpy_exp_sum_par_trampoline(void *vctx, int tid, int nt) {{
-    _BlitzpyExpSumParCtx *c = (_BlitzpyExpSumParCtx *)vctx;
-    Py_ssize_t n = c->hi - c->lo;
-    Py_ssize_t cs = c->lo + (n * (Py_ssize_t)tid) / (Py_ssize_t)nt;
-    Py_ssize_t ce = c->lo + (n * (Py_ssize_t)(tid + 1)) / (Py_ssize_t)nt;
-    if (c->unchecked) {{
-        c->partials[tid] = _blitzpy_fast_exp_sum_unchecked_f64(c->xs + cs, ce - cs, c->bias);
-    }} else {{
-        c->partials[tid] = _blitzpy_fast_exp_sum_f64(c->xs, cs, ce, c->bias);
-    }}
-}}
-
-typedef struct {{
-    const double *xs;
-    Py_ssize_t n;
-    double maxs[BLITZPY_MAX_THREADS];
-    double sums[BLITZPY_MAX_THREADS];
-    ExecStatus statuses[BLITZPY_MAX_THREADS];
-}} _BlitzpyOnlineLseParCtx;
-
-#if defined(__GNUC__) || defined(__clang__)
-__attribute__((unused))
-#endif
-static void _blitzpy_online_lse_par_trampoline(void *vctx, int tid, int nt) {{
-    _BlitzpyOnlineLseParCtx *c = (_BlitzpyOnlineLseParCtx *)vctx;
-    Py_ssize_t cs = (c->n * (Py_ssize_t)tid) / (Py_ssize_t)nt;
-    Py_ssize_t ce = (c->n * (Py_ssize_t)(tid + 1)) / (Py_ssize_t)nt;
-    double m = 0.0, s = 0.0;
-    ExecStatus st = _blitzpy_fast_online_max_exp_f64(c->xs + cs, ce - cs, &m, &s);
-    c->maxs[tid] = m;
-    c->sums[tid] = s;
-    c->statuses[tid] = st;
-}}
-#endif
-"""
+{simd_math_trampolines}"""
 
 
 def _call_name(node: ast.Call) -> str | None:

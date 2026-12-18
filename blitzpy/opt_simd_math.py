@@ -1424,9 +1424,16 @@ def _try_emit_tier3_online_max_exp_fusion(
         emitter.indent -= 1
         emitter._emit("}")
     else:
-        emitter._emit(
-            f"ExecStatus {rc} = _blitzpy_fast_online_max_exp_pylist_f64({list_param}, _len_{list_param}, &{m_var}, &{s_var});"
-        )
+        from . import opt_par_pylist
+
+        if opt_par_pylist.ensure_par_pylist_online_lse_helper(emitter):
+            emitter._emit(
+                f"ExecStatus {rc} = _blitzpy_par_online_max_exp_pylist_f64({list_param}, _len_{list_param}, &{m_var}, &{s_var});"
+            )
+        else:
+            emitter._emit(
+                f"ExecStatus {rc} = _blitzpy_fast_online_max_exp_pylist_f64({list_param}, _len_{list_param}, &{m_var}, &{s_var});"
+            )
     emitter._emit(f"if (__builtin_expect({rc} != EXEC_OK, 0)) return {rc};")
 
     if mm_tmp is not None:

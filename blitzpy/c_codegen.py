@@ -4016,7 +4016,11 @@ static inline int _blitzpy_try_consume_cooldown(_Atomic int *cd) {{
 static PyObject *_ATTR_SOA_COLS = NULL;
 """)
     if needs_spin_pool:
-        sections.append(opt_parallel.emit_spin_pool_runtime())
+        sections.append(
+            opt_parallel.emit_spin_pool_runtime(
+                include_simd_math_trampolines=needs_simd_math
+            )
+        )
 
     # Interned Python unicode keys for Dict-as-Struct fast path
     for k in dict_keys:

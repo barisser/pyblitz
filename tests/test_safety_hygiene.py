@@ -256,12 +256,25 @@ class TestGatedCPreambleEmission(unittest.TestCase):
         self.assertAlmostEqual(cf(xs, ys, zs, ms), nbody_energy(xs, ys, zs, ms), places=10)
 
     def test_transcendental_kernel_emits_simd_math_only(self) -> None:
-        cf = self.compiler.compile_function(log_sum_exp)
+        def seq_exp_recurrence(x: float, n: int) -> float:
+            acc = x
+            for _ in range(n):
+                acc = math.sin(acc) + 0.5 * math.exp(-abs(acc))
+            return acc
+
+        cf = self.compiler.compile_function(seq_exp_recurrence)
         src = cf.c_source or ""
         self.assertIn("_blitzpy_fast_exp", src)
         self.assertNotIn("_blitzpy_pool_run", src)
+        self.assertAlmostEqual(cf(0.75, 20), seq_exp_recurrence(0.75, 20), places=9)
+
+        # log_sum_exp uses both SIMD math and the spin pool for multi-core online LSE
+        cf_lse = self.compiler.compile_function(log_sum_exp)
+        src_lse = cf_lse.c_source or ""
+        self.assertIn("_blitzpy_fast_exp", src_lse)
+        self.assertIn("_blitzpy_pool_run", src_lse)
         xs = [0.1 * i for i in range(64)]
-        self.assertAlmostEqual(cf(xs), log_sum_exp(xs), places=8)
+        self.assertAlmostEqual(cf_lse(xs), log_sum_exp(xs), places=8)
 
 
 class TestCrossArchCompilerFlags(unittest.TestCase):
