@@ -1291,28 +1291,32 @@ def emit_presized_list_reserve(
     emitter.indent += 1
     trip_tmp = emitter._next_tmp("ptrip")
     emitter._emit(
-        f"const unsigned __int128 {trip_tmp} = (unsigned __int128)((__int128){stop_tmp} - (__int128){st_tmp});"
+        f"const uint64_t {trip_tmp} = (uint64_t){stop_tmp} - (uint64_t){st_tmp};"
     )
     for lv, k_max in sorted(targets.items()):
         elem_t = emitter.local_list_vars[lv]
         c_et = "int64_t" if elem_t == "i64" else "double"
+        max_tmp = emitter._next_tmp(f"maxe_{lv}")
         need_tmp = emitter._next_tmp(f"need_{lv}")
         ncap_tmp = emitter._next_tmp(f"ncap_{lv}")
         dbl_tmp = emitter._next_tmp(f"dbl_{lv}")
         nb_tmp = emitter._next_tmp(f"nb_{lv}")
         emitter._emit(
-            f"const unsigned __int128 {need_tmp} = (unsigned __int128)_outlen_{lv} + ({trip_tmp} * (unsigned __int128){k_max}ULL);"
+            f"const uint64_t {max_tmp} = (uint64_t)(PY_SSIZE_T_MAX / (Py_ssize_t)sizeof({c_et}));"
         )
         emitter._emit(
-            f"if (__builtin_expect({need_tmp} > (unsigned __int128)(PY_SSIZE_T_MAX / (Py_ssize_t)sizeof({c_et})), 0)) return DEOPT_LENGTH;"
+            f"if (__builtin_expect((uint64_t)_outlen_{lv} > {max_tmp} || {trip_tmp} > ({max_tmp} - (uint64_t)_outlen_{lv}) / (uint64_t){k_max}ULL, 0)) return DEOPT_LENGTH;"
         )
-        emitter._emit(f"if ((Py_ssize_t){need_tmp} > _outcap_{lv}) {{")
+        emitter._emit(
+            f"const Py_ssize_t {need_tmp} = _outlen_{lv} + (Py_ssize_t)({trip_tmp} * (uint64_t){k_max}ULL);"
+        )
+        emitter._emit(f"if ({need_tmp} > _outcap_{lv}) {{")
         emitter.indent += 1
         emitter._emit(
-            f"const Py_ssize_t {dbl_tmp} = (_outcap_{lv} <= (PY_SSIZE_T_MAX / (Py_ssize_t)sizeof({c_et})) / 2) ? (_outcap_{lv} * 2) : (Py_ssize_t){need_tmp};"
+            f"const Py_ssize_t {dbl_tmp} = (_outcap_{lv} <= (PY_SSIZE_T_MAX / (Py_ssize_t)sizeof({c_et})) / 2) ? (_outcap_{lv} * 2) : {need_tmp};"
         )
         emitter._emit(
-            f"const Py_ssize_t {ncap_tmp} = ((Py_ssize_t){need_tmp} > {dbl_tmp}) ? (Py_ssize_t){need_tmp} : {dbl_tmp};"
+            f"const Py_ssize_t {ncap_tmp} = ({need_tmp} > {dbl_tmp}) ? {need_tmp} : {dbl_tmp};"
         )
         emitter._emit(
             f"{c_et} *{nb_tmp} = ({c_et} *)realloc(_outbuf_{lv}, (size_t){ncap_tmp} * sizeof({c_et}));"
@@ -1413,23 +1417,27 @@ def try_emit_presized_unrolled4_append_loop(
         emitter._emit(f"if (__builtin_expect({stop_tmp} > _len_{p}, 0)) return DEOPT_LENGTH;")
 
     # Single pre-sized allocation for `_outbuf_<lv>`
+    max_tmp = emitter._next_tmp(f"maxe_{lv}")
     need_tmp = emitter._next_tmp(f"need_{lv}")
     ncap_tmp = emitter._next_tmp(f"ncap_{lv}")
     dbl_tmp = emitter._next_tmp(f"dbl_{lv}")
     nb_tmp = emitter._next_tmp(f"nb_{lv}")
     emitter._emit(
-        f"const unsigned __int128 {need_tmp} = (unsigned __int128)_outlen_{lv} + (unsigned __int128){stop_tmp};"
+        f"const uint64_t {max_tmp} = (uint64_t)(PY_SSIZE_T_MAX / (Py_ssize_t)sizeof(double));"
     )
     emitter._emit(
-        f"if (__builtin_expect({need_tmp} > (unsigned __int128)(PY_SSIZE_T_MAX / (Py_ssize_t)sizeof(double)), 0)) return DEOPT_LENGTH;"
+        f"if (__builtin_expect((uint64_t)_outlen_{lv} > {max_tmp} || (uint64_t){stop_tmp} > ({max_tmp} - (uint64_t)_outlen_{lv}), 0)) return DEOPT_LENGTH;"
     )
-    emitter._emit(f"if ((Py_ssize_t){need_tmp} > _outcap_{lv}) {{")
+    emitter._emit(
+        f"const Py_ssize_t {need_tmp} = _outlen_{lv} + (Py_ssize_t){stop_tmp};"
+    )
+    emitter._emit(f"if ({need_tmp} > _outcap_{lv}) {{")
     emitter.indent += 1
     emitter._emit(
-        f"const Py_ssize_t {dbl_tmp} = (_outcap_{lv} <= (PY_SSIZE_T_MAX / (Py_ssize_t)sizeof(double)) / 2) ? (_outcap_{lv} * 2) : (Py_ssize_t){need_tmp};"
+        f"const Py_ssize_t {dbl_tmp} = (_outcap_{lv} <= (PY_SSIZE_T_MAX / (Py_ssize_t)sizeof(double)) / 2) ? (_outcap_{lv} * 2) : {need_tmp};"
     )
     emitter._emit(
-        f"const Py_ssize_t {ncap_tmp} = ((Py_ssize_t){need_tmp} > {dbl_tmp}) ? (Py_ssize_t){need_tmp} : {dbl_tmp};"
+        f"const Py_ssize_t {ncap_tmp} = ({need_tmp} > {dbl_tmp}) ? {need_tmp} : {dbl_tmp};"
     )
     emitter._emit(f"double *{nb_tmp} = (double *)realloc(_outbuf_{lv}, (size_t){ncap_tmp} * sizeof(double));")
     emitter._emit(f"if (!{nb_tmp}) return DEOPT_TYPE;")

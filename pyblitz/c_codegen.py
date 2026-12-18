@@ -4380,7 +4380,7 @@ static PyMethodDef module_methods[] = {
     """ + (
         '{"call", (PyCFunction)dispatch_call_o, METH_O, "Multi-tier guarded native dispatcher (METH_O fast path)"},'
         if use_meth_o
-        else '{"call", (PyCFunction)dispatch_call, METH_FASTCALL, "Multi-tier guarded native dispatcher"},'
+        else '{"call", (PyCFunction)(void (*)(void))dispatch_call, METH_FASTCALL, "Multi-tier guarded native dispatcher"},'
     ) + """
     {"register_fallbacks", register_fallbacks, METH_VARARGS, "Register Tier 0 Python fallback and helpers"},
     {"set_max_tier", set_max_tier, METH_O, "Clamp maximum tier for benchmarking"},

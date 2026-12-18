@@ -759,7 +759,7 @@ def export_c_module(
             )
         else:
             method_defs.append(
-                f'    {{"{name}", (PyCFunction)py_{name}, METH_FASTCALL, "Native accelerated {name} (returns NotImplemented on fallback)"}},'
+                f'    {{"{name}", (PyCFunction)(void (*)(void))py_{name}, METH_FASTCALL, "Native accelerated {name} (returns NotImplemented on fallback)"}},'
             )
 
         py_entry_blocks.append("\n".join(disp_lines))
@@ -1037,6 +1037,9 @@ def export_c_module(
                 all_passed = False
 
         if verify_portable:
+            port_defines = ["FAST_PORTABLE_FALLBACK", "FAST_NO_INT128"]
+            if not include_parallel:
+                port_defines.append("__int128=FAST_FORBIDDEN_INT128")
             with tempfile.TemporaryDirectory() as tmp_port:
                 so_port, warns_port, ubsan_port = _compile_standalone_c(
                     c_source,
@@ -1045,7 +1048,7 @@ def export_c_module(
                     include_parallel=include_parallel,
                     strict=True,
                     sanitize=True,
-                    extra_defines=["FAST_PORTABLE_FALLBACK", "FAST_NO_INT128"],
+                    extra_defines=port_defines,
                 )
                 compiler_warnings.extend(warns_port)
                 ubsan_enabled = ubsan_enabled and ubsan_port
