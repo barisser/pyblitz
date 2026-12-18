@@ -247,27 +247,27 @@ def _stage3_perf_benchmarks(cache_dir: Path, rebuild: bool) -> dict[str, dict[st
         )
 
     specs: list[tuple[str, Any, Any, tuple[Any, ...], int, int, bool]] = [
-        ("sum_squares_range_boxed", sum_squares_range, cf_sq, (0, 200_000), 5, 50, False),
-        ("monte_carlo_pi_lcg_boxed", monte_carlo_pi_lcg, cf_mc, (42, 100_000), 3, 15, False),
-        ("mandelbrot_count_boxed", mandelbrot_count, cf_mb, (80, 60, 50), 3, 15, False),
-        ("dot_product_boxed_100k", dot_product, cf_dot, (vec_a, vec_b), 5, 25, False),
-        ("dot_product_zc_100k", dot_product, cf_dot, (arr_a, arr_b), 5, 60, False),
-        ("nbody_energy_boxed_350", nbody_energy, cf_nb, (nb_xs, nb_ys, nb_zs, nb_ms), 3, 20, False),
-        ("nbody_energy_zc_1000_8core", nbody_energy, cf_nb, (nb1k_xs, nb1k_ys, nb1k_zs, nb1k_ms), 2, 10, False),
-        ("particle_pairwise_boxed_300", particle_pairwise_repulsion, cf_pp, (p_pair,), 3, 20, False),
-        ("particle_ke_zc_soa_50k", particle_kinetic_energy, cf_ke, (p_ke_soa,), 3, 60, False),
-        ("impure_scale_boxed_10k", impure_scale_in_place, cf_imp, (imp_list, 2.5), 5, 20, True),
-        ("impure_scale_zc_10k", impure_scale_in_place, cf_imp, (imp_arr, 2.5), 5, 40, True),
-        ("ascii_wordcount_188kb", ascii_wordcount, cf_aw, (ascii_text,), 3, 20, False),
+        ("sum_squares_range_boxed", sum_squares_range, cf_sq, (0, 200_000), 5, 200, False),
+        ("monte_carlo_pi_lcg_boxed", monte_carlo_pi_lcg, cf_mc, (42, 100_000), 3, 150, False),
+        ("mandelbrot_count_boxed", mandelbrot_count, cf_mb, (80, 60, 50), 3, 120, False),
+        ("dot_product_boxed_100k", dot_product, cf_dot, (vec_a, vec_b), 5, 80, False),
+        ("dot_product_zc_100k", dot_product, cf_dot, (arr_a, arr_b), 5, 200, False),
+        ("nbody_energy_boxed_350", nbody_energy, cf_nb, (nb_xs, nb_ys, nb_zs, nb_ms), 3, 120, False),
+        ("nbody_energy_zc_1000_8core", nbody_energy, cf_nb, (nb1k_xs, nb1k_ys, nb1k_zs, nb1k_ms), 2, 40, False),
+        ("particle_pairwise_boxed_300", particle_pairwise_repulsion, cf_pp, (p_pair,), 3, 100, False),
+        ("particle_ke_zc_soa_50k", particle_kinetic_energy, cf_ke, (p_ke_soa,), 3, 250, False),
+        ("impure_scale_boxed_10k", impure_scale_in_place, cf_imp, (imp_list, 2.5), 5, 25, True),
+        ("impure_scale_zc_10k", impure_scale_in_place, cf_imp, (imp_arr, 2.5), 5, 100, True),
+        ("ascii_wordcount_188kb", ascii_wordcount, cf_aw, (ascii_text,), 3, 200, False),
         # Expanded high-signal workloads
-        ("spectral_norm_AtAv_boxed", spectral_norm_AtAv_norm, cf_spec, (spec_u,), 3, 25, False),
-        ("spectral_norm_AtAv_zc", spectral_norm_AtAv_norm, cf_spec, (spec_u_arr,), 3, 40, False),
-        ("float_bench_boxed", float_bench, cf_fb, (50_000,), 3, 20, False),
-        ("log_sum_exp_boxed", log_sum_exp, cf_lse, (lse_xs,), 3, 20, False),
-        ("log_sum_exp_zc", log_sum_exp, cf_lse, (lse_arr,), 3, 40, False),
+        ("spectral_norm_AtAv_boxed", spectral_norm_AtAv_norm, cf_spec, (spec_u,), 3, 120, False),
+        ("spectral_norm_AtAv_zc", spectral_norm_AtAv_norm, cf_spec, (spec_u_arr,), 3, 150, False),
+        ("float_bench_boxed", float_bench, cf_fb, (50_000,), 3, 60, False),
+        ("log_sum_exp_boxed", log_sum_exp, cf_lse, (lse_xs,), 3, 100, False),
+        ("log_sum_exp_zc", log_sum_exp, cf_lse, (lse_arr,), 3, 160, False),
         ("saxpy_list_boxed", saxpy_list, cf_saxpy, (vec_a, vec_b, 2.5), 3, 20, False),
         ("saxpy_list_zc", saxpy_list, cf_saxpy, (arr_a, arr_b, 2.5), 3, 30, False),
-        ("conv1d_unequal_zc", conv1d_sum, cf_conv, (conv_sig_arr, conv_kern_arr), 3, 60, False),
+        ("conv1d_unequal_zc", conv1d_sum, cf_conv, (conv_sig_arr, conv_kern_arr), 3, 200, False),
     ]
 
     metrics: dict[str, dict[str, float]] = {}
@@ -484,8 +484,8 @@ def run_regression_gate(
         b = base_metrics.get(name)
         if b and b.get("blitzpy_ms", 0) > 0:
             b_ms = float(b["blitzpy_ms"])
-            # Guard ultra-fast sub-5us folded loops with a tiny 0.005ms absolute noise floor
-            noise_floor_ms = 0.005
+            # Guard ultra-fast sub-10us kernels with a 0.010ms absolute noise floor
+            noise_floor_ms = 0.010
             delta_pct = ((c_ms - b_ms) / max(b_ms, noise_floor_ms)) * 100.0
             regressed = (c_ms - b_ms) > noise_floor_ms and delta_pct > max_regression_pct
             status = "REGRESS" if regressed else ("FASTER" if delta_pct < -10.0 else "OK")

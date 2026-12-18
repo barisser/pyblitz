@@ -63,41 +63,41 @@ _Tracked automatically from [`benchmarks/baseline_gate.json`](benchmarks/baselin
 
 | Metric | Current Best | Details / Comparison |
 | :--- | ---: | :--- |
-| **Boxed Compute Geomean Speedup** | **196.5×** | 12 boxed gate kernels vs CPython · 13-kernel baseline suite: blitzpy 52.1×, PyPy 13.8×, Numba 8.85× |
-| **Zero-Copy SIMD Geomean Speedup** | **227.6×** | 9 zero-copy gate kernels vs CPython · cross-compiler ZC suite: blitzpy 259.9×, Numba+NumPy 78.5×, Cython typed 80.2× |
-| **Peak Multi-Core SIMD Speedup** | **1,009×** | `nbody_energy_zc_1000_8core` (0.1582 ms vs 159.67 ms CPython) |
-| **Peak Boxed Speedup** | **78,934×** | `sum_squares_range_boxed` (0.00009 ms vs 7.104 ms CPython) |
-| **Zero-Copy Atomic In-Place (`array('d')`)** | **126.9×** | `impure_scale_zc_10k` (0.00553 ms vs 0.7025 ms CPython · Two-Phase Atomic T1) |
-| **Direct C `METH_O` Scalar Dispatch Latency** | **29.5 ns** | `int_cubic_direct_ns` (vs 86.8 ns CPython · 2.94×) |
-| **Soundness & Trap Pass Rate** | **100% (0 silent bugs)** | `14/14` PyPerformance kernels · `132/132` PyPerf traps · `45/45` baseline traps |
-| **Automated Test Suite** | **150 passing** | Unit, safety, adversarial trap, AOT tamper & concurrency suite (`baseline_gate.json`) |
+| **Boxed Compute Geomean Speedup** | **374.1×** | 12 boxed gate kernels vs CPython · 13-kernel baseline suite: blitzpy 52.1×, PyPy 13.8×, Numba 8.85× |
+| **Zero-Copy SIMD Geomean Speedup** | **399.3×** | 9 zero-copy gate kernels vs CPython · cross-compiler ZC suite: blitzpy 259.9×, Numba+NumPy 78.5×, Cython typed 80.2× |
+| **Peak Multi-Core SIMD Speedup** | **2,748×** | `particle_ke_zc_soa_50k` (0.00844 ms vs 23.182 ms CPython) |
+| **Peak Boxed Speedup** | **86,234×** | `sum_squares_range_boxed` (0.00013 ms vs 11.516 ms CPython) |
+| **Zero-Copy Atomic In-Place (`array('d')`)** | **112.9×** | `impure_scale_zc_10k` (0.00659 ms vs 0.7443 ms CPython · Two-Phase Atomic T1) |
+| **Direct C `METH_O` Scalar Dispatch Latency** | **38.0 ns** | `int_cubic_direct_ns` (vs 116 ns CPython · 3.06×) |
+| **Soundness & Trap Pass Rate** | **100% (0 silent bugs)** | `14/14` PyPerformance kernels · `134/134` PyPerf traps · `45/45` baseline traps |
+| **Automated Test Suite** | **196 passing** | Unit, safety, adversarial trap, AOT tamper & concurrency suite (`baseline_gate.json`) |
 
 ### Per-Kernel Current Best (`benchmarks/baseline_gate.json`)
 
 | Benchmark | Category / Layout | blitzpy (ms) | CPython (ms) | Speedup vs CPython |
 | :--- | :--- | ---: | ---: | ---: |
-| `ascii_wordcount_188kb` | Boxed (ASCII Text Scan) | 0.00796 | 8.026 | **1,008×** |
-| `conv1d_unequal_zc` | Zero-Copy (Unequal-Len `array('d')`) | 0.00816 | 4.623 | **566.7×** |
-| `dot_product_boxed_100k` | Boxed (`list[float]` 4× Unrolled) | 0.1493 | 3.833 | **25.7×** |
-| `dot_product_zc_100k` | Zero-Copy (PEP 3118 `array('d')`) | 0.0225 | 6.345 | **281.6×** |
-| `float_bench_boxed` | Boxed (Transcendental Float) | 0.3616 | 25.600 | **70.8×** |
-| `impure_scale_boxed_10k` | Boxed (Atomic In-Place T1) | 0.1148 | 0.3001 | **2.62×** |
-| `impure_scale_zc_10k` | Zero-Copy (Atomic In-Place T1) | 0.00553 | 0.7025 | **126.9×** |
-| `int_cubic_direct_ns` | Direct Scalar (`METH_O`) | 0.00003 | 0.00009 | **2.94×** |
-| `log_sum_exp_boxed` | Boxed (Neg-Index / Reverse Range) | 0.1371 | 9.008 | **65.7×** |
-| `log_sum_exp_zc` | Zero-Copy (PEP 3118 `array('d')`) | 0.0917 | 11.077 | **120.8×** |
-| `mandelbrot_count_boxed` | Boxed (Escape-Time Loop) | 0.0216 | 7.865 | **364.2×** |
-| `monte_carlo_pi_lcg_boxed` | Boxed (Integer LCG Loop) | 0.0619 | 34.441 | **556.1×** |
-| `mt_4threads_16x_dot_zc` | Zero-Copy (4-Thread `array('d')`) | 0.5881 | 101.52 | **172.6×** |
-| `nbody_energy_boxed_350` | Boxed (O(N²) `list[float]`) | 0.0137 | 11.653 | **849.3×** |
-| `nbody_energy_zc_1000_8core` | Zero-Copy (8-Core SIMD `array('d')`) | 0.1582 | 159.67 | **1,009×** |
-| `particle_ke_zc_soa_50k` | Zero-Copy (`PackedRecords` SoA) | 0.0250 | 20.620 | **826.3×** |
-| `particle_pairwise_boxed_300` | Boxed (`list[dict]` Records) | 0.0619 | 22.052 | **356.3×** |
-| `saxpy_list_boxed` | Boxed (List-Producing `list[float]`) | 1.552 | 4.549 | **2.93×** |
-| `saxpy_list_zc` | Zero-Copy (List-Producing `array('d')`) | 1.545 | 7.656 | **4.96×** |
-| `spectral_norm_AtAv_boxed` | Boxed (Helper Inlining) | 0.0218 | 16.112 | **739.4×** |
-| `spectral_norm_AtAv_zc` | Zero-Copy (PEP 3118 `array('d')`) | 0.0182 | 17.110 | **939.7×** |
-| `sum_squares_range_boxed` | Boxed (Int Range / Closed-Form) | 0.00009 | 7.104 | **78,934×** |
+| `ascii_wordcount_188kb` | Boxed (ASCII Text Scan) | 0.00676 | 7.864 | **1,163×** |
+| `conv1d_unequal_zc` | Zero-Copy (Unequal-Len `array('d')`) | 0.0126 | 7.899 | **628.2×** |
+| `dot_product_boxed_100k` | Boxed (`list[float]` 4× Unrolled) | 0.0377 | 4.884 | **129.4×** |
+| `dot_product_zc_100k` | Zero-Copy (PEP 3118 `array('d')`) | 0.00554 | 7.926 | **1,431×** |
+| `float_bench_boxed` | Boxed (Transcendental Float) | 0.0643 | 23.877 | **371.5×** |
+| `impure_scale_boxed_10k` | Boxed (Atomic In-Place T1) | 0.1311 | 0.3129 | **2.39×** |
+| `impure_scale_zc_10k` | Zero-Copy (Atomic In-Place T1) | 0.00659 | 0.7443 | **112.9×** |
+| `int_cubic_direct_ns` | Direct Scalar (`METH_O`) | 0.00004 | 0.00012 | **3.06×** |
+| `log_sum_exp_boxed` | Boxed (Neg-Index / Reverse Range) | 0.0402 | 10.553 | **262.6×** |
+| `log_sum_exp_zc` | Zero-Copy (PEP 3118 `array('d')`) | 0.0256 | 15.256 | **596.5×** |
+| `mandelbrot_count_boxed` | Boxed (Escape-Time Loop) | 0.0180 | 9.715 | **539.8×** |
+| `monte_carlo_pi_lcg_boxed` | Boxed (Integer LCG Loop) | 0.0114 | 42.722 | **3,736×** |
+| `mt_4threads_16x_dot_zc` | Zero-Copy (4-Thread `array('d')`) | 0.7413 | 126.82 | **171.1×** |
+| `nbody_energy_boxed_350` | Boxed (O(N²) `list[float]`) | 0.0174 | 14.279 | **822.7×** |
+| `nbody_energy_zc_1000_8core` | Zero-Copy (8-Core SIMD `array('d')`) | 0.0599 | 143.22 | **2,392×** |
+| `particle_ke_zc_soa_50k` | Zero-Copy (`PackedRecords` SoA) | 0.00844 | 23.182 | **2,748×** |
+| `particle_pairwise_boxed_300` | Boxed (`list[dict]` Records) | 0.0210 | 14.111 | **672.2×** |
+| `saxpy_list_boxed` | Boxed (List-Producing `list[float]`) | 1.972 | 6.279 | **3.18×** |
+| `saxpy_list_zc` | Zero-Copy (List-Producing `array('d')`) | 1.703 | 8.855 | **5.20×** |
+| `spectral_norm_AtAv_boxed` | Boxed (Helper Inlining) | 0.0186 | 13.029 | **700.3×** |
+| `spectral_norm_AtAv_zc` | Zero-Copy (PEP 3118 `array('d')`) | 0.0188 | 13.688 | **729.2×** |
+| `sum_squares_range_boxed` | Boxed (Int Range / Closed-Form) | 0.00013 | 11.516 | **86,234×** |
 
 _To refresh after an optimization: `python3 -m blitzpy check --update-baseline && python3 scripts/update_readme_metrics.py`._
 <!-- BLITZPY_METRICS_END -->

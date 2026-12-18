@@ -121,11 +121,14 @@ static void _blitzpy_online_lse_par_trampoline(void *vctx, int tid, int nt) {
     return f"""#include <unistd.h>
 #include <sched.h>
 #include <time.h>
+#ifdef __APPLE__
+#include <pthread/qos.h>
+#endif
 
 #if defined(__aarch64__) || defined(__arm64__)
-#define BLITZPY_WORKER_FAST_SPIN  24000
+#define BLITZPY_WORKER_FAST_SPIN  32000
 #define BLITZPY_WORKER_YIELD_SPIN 96
-#define BLITZPY_MAIN_FAST_SPIN    8000
+#define BLITZPY_MAIN_FAST_SPIN    120000
 #define BLITZPY_MAIN_YIELD_SPIN   64
 #else
 #define BLITZPY_WORKER_FAST_SPIN  8000
@@ -199,6 +202,9 @@ static inline uint64_t _blitzpy_now_us(void) {{
 
 static void *_blitzpy_worker_loop(void *arg) {{
     int tid = (int)(intptr_t)arg;
+#ifdef __APPLE__
+    (void)pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
+#endif
     uint64_t my_gen = 0;
     for (;;) {{
         /* Phase 1a: short wait-free spin (skip immediately if multi-threaded callers are contending) */
