@@ -17,7 +17,7 @@ import json
 import re
 from typing import Callable
 
-from . import opt_parallel, opt_simd_math, opt_simd_scan
+from . import opt_par_pylist, opt_parallel, opt_simd_math, opt_simd_scan
 from .models import CompilationPlan, FunctionStaticFacts, TierSpec
 from .opt_affine_lcg import (
     affine_slice_key,
@@ -198,6 +198,7 @@ class _NativeExprEmitter:
         self.iter_dict_map: dict[str, tuple[str, str, list[str]]] = {}  # item_var -> (list_param, idx_var, keys)
         self.iter_scalar_map: dict[str, tuple[str, str, str]] = {}  # item_var -> (list_param, idx_var, elem_type)
         self.tmp_counter = 0
+        self.hoisted_file_code: list[str] = []
         self.lines: list[str] = []
         self.indent = 1
 
@@ -601,6 +602,20 @@ class _NativeExprEmitter:
             item_ptrs[p] = ip
             self._emit(f"PyObject *const *restrict {ip} = ((PyListObject *){p})->ob_item;")
 
+        par_done_var = opt_par_pylist.try_emit_parallel_pylist_reduction(
+            self,
+            s0.value,
+            rhs_tpl,
+            acc,
+            ivar,
+            stop_tmp,
+            list_params,
+            item_ptrs,
+        )
+        if par_done_var is not None:
+            self._emit(f"if (!{par_done_var}) {{")
+            self.indent += 1
+
         self._emit(f"double {acc0} = 0.0, {acc1} = 0.0, {acc2} = 0.0, {acc3} = 0.0;")
         self._emit(f"int64_t {ivar} = 0;")
         self._emit(f"const int64_t {npf_tmp} = ({stop_tmp} > 19) ? ({stop_tmp} - 19) : 0;")
@@ -651,6 +666,9 @@ class _NativeExprEmitter:
         self._emit(f"{acc} += {tail_expr};")
         self.indent -= 1
         self._emit("}")
+        if par_done_var is not None:
+            self.indent -= 1
+            self._emit("}")
         return True
 
     def _is_known_nonneg_index(self, node: ast.expr) -> bool:
@@ -2809,8 +2827,13 @@ def _emit_tier3_wrapper_and_kernel(
         )
         opt_simd_math.emit_tier3_body(emitter, fn_node.body)
 
+        hoisted_prefix = (
+            "\n".join(emitter.hoisted_file_code) + "\n"
+            if emitter.hoisted_file_code
+            else ""
+        )
         kernel_code = (
-            f"{kernel_sig} {{\n{fp_pragma}"
+            f"{hoisted_prefix}{kernel_sig} {{\n{fp_pragma}"
             + "\n".join(_patch_deopt_frees(emitter))
             + "\n    return EXEC_OK;\n}\n"
         )
