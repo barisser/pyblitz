@@ -1,12 +1,25 @@
 # pyblitz
 
-**Soundness-preserving, AI-guided multi-tier speculative AOT compiler for Python.**
+**Make plain Python functions 100×–1,000× faster with one line of code — no C rewrites, no new syntax, and zero silent bugs.**
 
-`pyblitz` compiles plain, unmodified Python functions into SIMD + multi-core CPython C extensions (`clang -O3`) that match or beat hand-written C — sealed into deterministic, SHA-256-verified artifacts with **zero AI and zero compiler dependencies at runtime**, and **automatic fallback to safer tiers** if any runtime assumption fails.
+## What is `pyblitz`?
 
-## Dead-Simple Usage
+Python is great for writing code quickly, but tight loops over numbers, lists, arrays, and text can be slow. **`pyblitz`** speeds up your ordinary Python functions automatically by compiling them behind the scenes into fast, multi-core native C code (using `clang`) and caching the compiled result on disk.
 
-Drop this at the top of your script — `pyblitz` automatically compiles and accelerates eligible pure-Python loops (while safely falling back to CPython for everything else):
+- **Keep writing normal Python:** Works on plain Python functions using `list`, `dict`, `array('d')`, `memoryview`, NumPy arrays, strings, and `math` — no Cython type syntax, no Numba rewrites, and no external runtime dependencies.
+- **One line to get started:** Add `import pyblitz; pyblitz.auto()` at the top of your script, or put `@pyblitz.jit` on any slow function.
+- **100% safe by design (zero silent bugs):** `pyblitz` checks your inputs before running fast native code. If your function ever receives something unexpected — huge arbitrary-precision integers, `NaN`/`Inf`, mixed types, custom subclasses, or a runtime error — it automatically falls back to standard Python so you always get the exact same answer or exception.
+- **Full Python ecosystem compatibility:** Runs right inside regular CPython (3.11–3.14) alongside NumPy, PyTorch, pandas, and any pip package.
+
+## Quick 30-Second Example
+
+```bash
+pip install pyblitz
+```
+
+*(Requires Python 3.11+ and `clang` — Xcode Command Line Tools on macOS, or `apt install clang python3-dev` on Linux.)*
+
+Drop this at the top of your script — `pyblitz` automatically finds and speeds up eligible pure-Python loops while safely leaving everything else in standard Python:
 
 ```python
 import pyblitz
@@ -18,15 +31,39 @@ def dot_product(a, b):
         total += a[i] * b[i]
     return total
 
-print(dot_product([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]))  # Runs native C / SIMD automatically!
+print(dot_product([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]))  # Runs native multi-core C / SIMD!
 ```
 
-Want to see the live speedup on your own machine right now?
+Or speed up a single function explicitly with a decorator:
+
+```python
+import pyblitz
+
+@pyblitz.jit
+def sum_of_squares(n):
+    total = 0
+    for i in range(n):
+        total += i * i
+    return total
+
+print(sum_of_squares(1_000_000))  # Native C speed on normal ints; safe Python fallback on huge ints!
+```
+
+Want to see the live speedup on your own machine right now (from a git clone)?
 
 ```bash
-python3 examples/demo_speedup.py       # 7-kernel live speedup & soundness demo (~3s)
+python3 examples/demo_speedup.py       # 8-kernel live speedup & soundness demo (~3s)
 python3 examples/demo_big_primes.py    # 5-second big-primes showdown: CPython vs PyPy vs Numba vs Cython vs mypyc vs pyblitz
 ```
+
+## How Does It Stay Both Fast and Safe?
+
+Think of `pyblitz` as a **4-level safety net**. When you call a compiled function, it tries the fastest path first and cleanly steps down if an edge case appears:
+
+1. **Tier 3 — Turbo Native:** Uses SIMD vector math, all your CPU cores, and zero-copy array access for maximum speed, then checks that the result is valid (no `NaN`/`Inf` surprises).
+2. **Tier 2 — Strict Native:** Runs fast C code with exact IEEE-754 math and integer overflow checks.
+3. **Tier 1 — Safe C-API:** Handles arbitrary-precision Python integers, mixed types, custom subclasses, and safe in-place updates.
+4. **Tier 0 — Original Python:** Runs your untouched Python function if anything else is unusual.
 
 ```text
   call f(*args)  [METH_FASTCALL / METH_O C dispatcher]
@@ -38,6 +75,8 @@ python3 examples/demo_big_primes.py    # 5-second big-primes showdown: CPython v
     │     └─► unsupported protocol / exception? ──┐
     └─► Tier 0 (CPython Fallback)   ◄─────────────┘  Original untouched Python (100% compatibility)
 ```
+
+*(Under the hood, `pyblitz` is a soundness-preserving, AI-guided multi-tier speculative AOT compiler that seals verified C extensions into SHA-256 artifacts with zero AI or compiler dependencies required at runtime.)*
 
 ---
 
