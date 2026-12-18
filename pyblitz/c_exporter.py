@@ -351,15 +351,36 @@ def _validate_exported_c(c_source: str, *, include_parallel: bool) -> None:
             raise RuntimeError("Defensive check failed: `<stdatomic.h>` emitted in single-threaded export.")
 
     in_clang_guard = False
+    int128_guard_depth = 0
+    if_depth = 0
+    int128_guard_depths: list[int] = []
     for lineno, line in enumerate(c_source.splitlines(), start=1):
         stripped = line.strip()
         if stripped in ("#ifdef __clang__", "#if defined(__clang__)"):
             in_clang_guard = True
+            if_depth += 1
+        elif stripped.startswith("#if"):
+            if_depth += 1
+            if "defined(__SIZEOF_INT128__)" in stripped and "!defined(FAST_NO_INT128)" in stripped:
+                int128_guard_depths.append(if_depth)
+                int128_guard_depth += 1
+        elif stripped.startswith("#else") or stripped.startswith("#elif"):
+            if int128_guard_depths and int128_guard_depths[-1] == if_depth:
+                int128_guard_depths.pop()
+                int128_guard_depth -= 1
         elif stripped.startswith("#endif"):
             in_clang_guard = False
+            if int128_guard_depths and int128_guard_depths[-1] == if_depth:
+                int128_guard_depths.pop()
+                int128_guard_depth -= 1
+            if_depth = max(0, if_depth - 1)
         elif stripped.startswith("#pragma clang") and not in_clang_guard:
             raise RuntimeError(
                 f"Defensive check failed: unguarded `#pragma clang` at line {lineno} in exported C."
+            )
+        if not include_parallel and "__int128" in stripped and int128_guard_depth == 0:
+            raise RuntimeError(
+                f"Defensive check failed: unguarded `__int128` at line {lineno} in exported C."
             )
 
 
@@ -1037,9 +1058,6 @@ def export_c_module(
                 all_passed = False
 
         if verify_portable:
-            port_defines = ["FAST_PORTABLE_FALLBACK", "FAST_NO_INT128"]
-            if not include_parallel:
-                port_defines.append("__int128=FAST_FORBIDDEN_INT128")
             with tempfile.TemporaryDirectory() as tmp_port:
                 so_port, warns_port, ubsan_port = _compile_standalone_c(
                     c_source,
@@ -1048,7 +1066,7 @@ def export_c_module(
                     include_parallel=include_parallel,
                     strict=True,
                     sanitize=True,
-                    extra_defines=port_defines,
+                    extra_defines=["FAST_PORTABLE_FALLBACK", "FAST_NO_INT128"],
                 )
                 compiler_warnings.extend(warns_port)
                 ubsan_enabled = ubsan_enabled and ubsan_port
