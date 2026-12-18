@@ -647,6 +647,7 @@ def try_emit_simd_mandelbrot_loop(
     if pat.denom_needs_zero_check and pat.denom_c is not None:
         emitter._emit(f"if (__builtin_expect(({pat.denom_c}) == 0.0, 0)) return DEOPT_NUMERIC;")
 
+    emitter._emit("#if defined(__SIZEOF_INT128__) && !defined(FAST_NO_INT128)")
     emitter._emit(
         f"const unsigned __int128 {span_tmp} = (unsigned __int128)((__int128){stop_tmp} - (__int128){st_tmp});"
     )
@@ -676,7 +677,7 @@ def try_emit_simd_mandelbrot_loop(
     emitter._emit(f"int64_t {mpx_tmp} = {st_tmp};")
 
     # ---- ARM64 NEON: 8 pixels/iter (4x 128-bit FP pipes) + 4-pixel SIMD cleanup ----
-    emitter._emit("#if (defined(__aarch64__) || defined(_M_ARM64)) && (defined(__clang__) || defined(__GNUC__))")
+    emitter._emit("#if (defined(__aarch64__) || defined(_M_ARM64)) && (defined(__clang__) || defined(__GNUC__)) && !defined(_MSC_VER) && !defined(FAST_PORTABLE_FALLBACK)")
     emitter._emit(f"if ({nvec8_tmp} > 0ULL || {nvec_tmp} > 0ULL) {{")
     emitter.indent += 1
     emitter._emit("typedef double _bp_m_f64x2 __attribute__((vector_size(16)));")
@@ -770,7 +771,7 @@ def try_emit_simd_mandelbrot_loop(
     emitter._emit("}")
 
     # ---- x86_64 AVX2: 8 pixels/iter (2x 256-bit YMM) + 4-pixel AVX2 cleanup ----
-    emitter._emit("#elif defined(__AVX2__) && (defined(__clang__) || defined(__GNUC__))")
+    emitter._emit("#elif defined(__AVX2__) && (defined(__clang__) || defined(__GNUC__)) && !defined(_MSC_VER) && !defined(FAST_PORTABLE_FALLBACK)")
     emitter._emit(f"if ({nvec8_tmp} > 0ULL || {nvec_tmp} > 0ULL) {{")
     emitter.indent += 1
     emitter._emit("typedef double _bp_m_f64x4 __attribute__((vector_size(32)));")
@@ -881,6 +882,10 @@ def try_emit_simd_mandelbrot_loop(
     emitter.indent -= 1
     emitter._emit("} else {")
     emitter.indent += 1
+    emitter._emit("#else")
+    emitter._emit("{")
+    emitter.indent += 1
+    emitter._emit("#endif")
 
     # Checked scalar fallback (preserves DEOPT_OVERFLOW when count_var is near INT64_MAX)
     emitter._emit(f"for (int64_t {ivar} = {st_tmp}; {ivar} < {stop_tmp}; {ivar}++) {{")
@@ -891,7 +896,7 @@ def try_emit_simd_mandelbrot_loop(
     emitter._emit("}")
 
     emitter._in_simd_mandel = prev_in_m
-    emitter.indent -= 1
+    emitter.indent -= 2
     emitter._emit("}")
     emitter.indent -= 1
     emitter._emit("}")

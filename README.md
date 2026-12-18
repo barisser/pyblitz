@@ -301,7 +301,7 @@ Want to use `pyblitz` locally to design, optimize, and auto-fuzz C extensions fo
 pyblitz export-c examples/text_scan.py -o _text_fast.c --emit-wrapper --emit-setup
 ```
 
-The emitted `_text_fast.c` contains zero `pyblitz` symbols or runtime dependencies, preserves all `CheckExact`/overflow/`isfinite()` safety guards, compiles with standard `clang`/`gcc`/`setuptools`, and returns `NotImplemented` on unsupported edge cases so a 3-line pure-Python wrapper can fall back seamlessly. Pass `--parallel` to include multi-core threads, or `--functions fn1,fn2` to export a subset.
+The emitted `_text_fast.c` contains zero `pyblitz` symbols, `<pthread.h>`, `<stdatomic.h>`, or runtime dependencies, preserves all `CheckExact`/overflow/`isfinite()` safety guards, guards all compiler-specific pragmas/intrinsics/`__int128` behind portable C11 fallbacks for **Clang, GCC, and Windows MSVC** (64-bit & 32-bit), and returns `NotImplemented` on unsupported edge cases so a 3-line pure-Python wrapper can fall back seamlessly. By default `export-c` verifies the exported `.c` file twice under strict C11 warnings + trapping UBSan (`-fsanitize=undefined -fsanitize-trap=undefined`): once natively and once with `-DFAST_PORTABLE_FALLBACK -DFAST_NO_INT128` to exercise the MSVC/32-bit code paths. Pass `--parallel` for POSIX pthreads, or `--functions fn1,fn2` to export a subset.
 
 ---
 

@@ -171,6 +171,7 @@ class _NativeExprEmitter:
         hoisted_len_ge: set[tuple[str, str]] | None = None,
         len_aliases: dict[str, str] | None = None,
         use_fast_math: bool | None = None,
+        allow_parallel: bool = True,
     ) -> None:
         self.tier = tier
         self.use_fast_math = (tier == 3) if use_fast_math is None else use_fast_math
@@ -181,6 +182,7 @@ class _NativeExprEmitter:
         self.use_unpacked_buffers = use_unpacked_buffers
         self.simd_pragmas = simd_pragmas
         self.parallel_slice_mode = parallel_slice_mode
+        self.allow_parallel = allow_parallel
         self._outer_loop_sliced = False
         self.hoisted_len_ge: set[tuple[str, str]] = set(hoisted_len_ge or ())
         self.len_aliases: dict[str, str] = dict(len_aliases or {})
@@ -449,6 +451,7 @@ class _NativeExprEmitter:
         self._emit(f"const int64_t {st_tmp} = (int64_t)({start_c});")
         self._emit(f"if ({stop_tmp} > {st_tmp}) {{")
         self.indent += 1
+        self._emit("#if defined(__SIZEOF_INT128__) && !defined(FAST_NO_INT128)")
         self._emit(f"const unsigned __int128 {cnt_tmp} = (unsigned __int128)((__int128){stop_tmp} - (__int128){st_tmp});")
         self._emit(f"const __int128 {a0_tmp} = (__int128){st_tmp};")
         self._emit(f"const __int128 {a1_tmp} = (__int128){stop_tmp} - 1;")
@@ -476,6 +479,10 @@ class _NativeExprEmitter:
             self.indent -= 1
             self._emit("} else {")
             self.indent += 1
+            self._emit("#else")
+            self._emit("{")
+            self.indent += 1
+            self._emit("#endif")
             self._emit(f"for (int64_t {ivar} = {st_tmp}; {ivar} < {stop_tmp}; {ivar}++) {{")
             self.indent += 1
             sq_tmp = self._next_tmp("sq")
@@ -485,7 +492,7 @@ class _NativeExprEmitter:
             self._emit(f"if ({ov_fn}({acc}, {sq_tmp}, &{acc})) return DEOPT_OVERFLOW;")
             self.indent -= 1
             self._emit("}")
-            self.indent -= 1
+            self.indent -= 2
             self._emit("}")
         else:
             # Linear sum: acc += i or acc -= i (check BOTH upper & lower headroom since i may change sign)
@@ -507,13 +514,17 @@ class _NativeExprEmitter:
             self.indent -= 1
             self._emit("} else {")
             self.indent += 1
+            self._emit("#else")
+            self._emit("{")
+            self.indent += 1
+            self._emit("#endif")
             self._emit(f"for (int64_t {ivar} = {st_tmp}; {ivar} < {stop_tmp}; {ivar}++) {{")
             self.indent += 1
             ov_fn = "__builtin_sub_overflow" if is_sub else "__builtin_add_overflow"
             self._emit(f"if ({ov_fn}({acc}, {ivar}, &{acc})) return DEOPT_OVERFLOW;")
             self.indent -= 1
             self._emit("}")
-            self.indent -= 1
+            self.indent -= 2
             self._emit("}")
 
         self.indent -= 1
@@ -602,15 +613,19 @@ class _NativeExprEmitter:
             item_ptrs[p] = ip
             self._emit(f"PyObject *const *restrict {ip} = ((PyListObject *){p})->ob_item;")
 
-        par_done_var = opt_par_pylist.try_emit_parallel_pylist_reduction(
-            self,
-            s0.value,
-            rhs_tpl,
-            acc,
-            ivar,
-            stop_tmp,
-            list_params,
-            item_ptrs,
+        par_done_var = (
+            opt_par_pylist.try_emit_parallel_pylist_reduction(
+                self,
+                s0.value,
+                rhs_tpl,
+                acc,
+                ivar,
+                stop_tmp,
+                list_params,
+                item_ptrs,
+            )
+            if self.allow_parallel
+            else None
         )
         if par_done_var is not None:
             self._emit(f"if (!{par_done_var}) {{")
@@ -1563,7 +1578,9 @@ class _NativeExprEmitter:
                             self._emit(f"const int64_t {cs} = (int64_t)({st_expr}) + ((({stop_tmp} - (int64_t)({st_expr})) * (int64_t)_par_tid) / (int64_t)_par_nt);")
                             self._emit(f"const int64_t {ce} = (int64_t)({st_expr}) + ((({stop_tmp} - (int64_t)({st_expr})) * ((int64_t)_par_tid + 1)) / (int64_t)_par_nt);")
                             if self.simd_pragmas:
+                                self._emit("#ifdef __clang__")
                                 self._emit("#pragma clang loop vectorize(enable) interleave(enable)")
+                                self._emit("#endif")
                             self._emit(f"for (int64_t {ivar} = {cs}; {ivar} < {ce}; {ivar} += (int64_t)({step_c})) {{")
 
                     if try_emit_affine_hoisted_loop(self, stmt, ivar, start_c, stop_tmp, _emit_par_header):
@@ -1581,7 +1598,9 @@ class _NativeExprEmitter:
                             return
                         cmp_op = "<" if const_step > 0 else ">"
                         if self.simd_pragmas:
+                            self._emit("#ifdef __clang__")
                             self._emit("#pragma clang loop vectorize(enable) interleave(enable)")
+                            self._emit("#endif")
                         self._emit(
                             f"for (int64_t {ivar} = (int64_t)({start_c}); {ivar} {cmp_op} {stop_tmp}; {ivar} += (int64_t){const_step}LL) {{"
                         )
@@ -1629,6 +1648,7 @@ class _NativeExprEmitter:
                             self._emit(f"const int64_t {st_tmp} = (int64_t)({start_c});")
                             self._emit(f"if ({stop_tmp} > {st_tmp}) {{")
                             self.indent += 1
+                            self._emit("#if defined(__SIZEOF_INT128__) && !defined(FAST_NO_INT128)")
                             self._emit(f"const unsigned __int128 {cnt_tmp} = (unsigned __int128)((__int128){stop_tmp} - (__int128){st_tmp});")
                             conds: list[str] = []
                             for vname, m_val in sorted(bmod.items()):
@@ -1655,13 +1675,17 @@ class _NativeExprEmitter:
                             self.indent -= 1
                             self._emit("} else {")
                             self.indent += 1
+                            self._emit("#else")
+                            self._emit("{")
+                            self.indent += 1
+                            self._emit("#endif")
                             self._emit(f"for (int64_t {ivar} = {st_tmp}; {ivar} < {stop_tmp}; {ivar}++) {{")
                             self.indent += 1
                             for s in stmt.body:
                                 self.emit_stmt(s)
                             self.indent -= 1
                             self._emit("}")
-                            self.indent -= 1
+                            self.indent -= 2
                             self._emit("}")
                             self.indent -= 1
                             self._emit("}")
@@ -1678,7 +1702,9 @@ class _NativeExprEmitter:
 
                     def _emit_seq_header(st_expr: str) -> None:
                         if want_simd:
+                            self._emit("#ifdef __clang__")
                             self._emit("#pragma clang loop vectorize(enable) interleave(enable)")
+                            self._emit("#endif")
                         self._emit(
                             f"for (int64_t {ivar} = (int64_t)({st_expr}); {ivar} < {stop_tmp}; {ivar} += (int64_t)({step_c})) {{"
                         )
@@ -1720,11 +1746,15 @@ class _NativeExprEmitter:
                             self._emit(f"const Py_ssize_t {cs} = (_len_{list_param} * (Py_ssize_t)_par_tid) / (Py_ssize_t)_par_nt;")
                             self._emit(f"const Py_ssize_t {ce} = (_len_{list_param} * ((Py_ssize_t)_par_tid + 1)) / (Py_ssize_t)_par_nt;")
                             if self.simd_pragmas:
+                                self._emit("#ifdef __clang__")
                                 self._emit("#pragma clang loop vectorize(enable) interleave(enable)")
+                                self._emit("#endif")
                             self._emit(f"for (Py_ssize_t {idx_var} = {cs}; {idx_var} < {ce}; {idx_var}++) {{")
                     else:
                         if self.simd_pragmas:
+                            self._emit("#ifdef __clang__")
                             self._emit("#pragma clang loop vectorize(enable) interleave(enable)")
+                            self._emit("#endif")
                         self._emit(f"for (Py_ssize_t {idx_var} = 0; {idx_var} < _len_{list_param}; {idx_var}++) {{")
                     self.indent += 1
                     if not self.use_unpacked_buffers:
@@ -1747,6 +1777,7 @@ class _NativeExprEmitter:
                                 f"(((unsigned __int128)_len_{list_param} * (unsigned __int128){max_inc}ULL) <= (unsigned __int128)((__int128)INT64_MAX - (__int128){cname}))"
                                 for cname, max_inc in sorted(pcnts.items())
                             ]
+                            self._emit("#if defined(__SIZEOF_INT128__) && !defined(FAST_NO_INT128)")
                             self._emit(f"if (__builtin_expect({' && '.join(conds)}, 1)) {{")
                             self.indent += 1
                             prev_pcnts = self._active_proven_counters
@@ -1762,6 +1793,10 @@ class _NativeExprEmitter:
                             self.indent -= 1
                             self._emit("} else {")
                             self.indent += 1
+                            self._emit("#else")
+                            self._emit("{")
+                            self.indent += 1
+                            self._emit("#endif")
                             self._emit(f"for (Py_ssize_t {idx_var} = 0; {idx_var} < _len_{list_param}; {idx_var}++) {{")
                             self.indent += 1
                             self._emit(f"int64_t {item_var} = (int64_t)_buf_{list_param}[{idx_var}];")
@@ -1769,7 +1804,7 @@ class _NativeExprEmitter:
                                 self.emit_stmt(s)
                             self.indent -= 1
                             self._emit("}")
-                            self.indent -= 1
+                            self.indent -= 2
                             self._emit("}")
                             return
                     self._emit(f"for (Py_ssize_t {idx_var} = 0; {idx_var} < _len_{list_param}; {idx_var}++) {{")
@@ -2777,14 +2812,19 @@ def _emit_tier3_wrapper_and_kernel(
     trust_elide_entry_gates: bool,
     loop_depth: int,
     parallel_reduction_var: str | None = None,
+    allow_parallel: bool = True,
 ) -> str:
     """Emit Tier 3: Turbo SIMD + optional multi-core pthread parallel reduction + zero-copy."""
     params = [a.arg for a in fn_node.args.args]
     ret_c = _c_scalar_type(spec.return_type)
     has_containers = any(t.startswith("list[") for t in spec.param_types.values())
     kernel_sig, use_unpacked = build_tier3_kernel_signature(fn_node, spec, loop_depth)
-    can_parallel = bool(parallel_reduction_var and spec.return_type == "f64" and not spec.custom_c_body)
-    fp_pragma = "    #pragma clang fp reassociate(on) contract(fast)\n" if spec.return_type == "f64" else ""
+    can_parallel = bool(allow_parallel and parallel_reduction_var and spec.return_type == "f64" and not spec.custom_c_body)
+    fp_pragma = (
+        "#ifdef __clang__\n    #pragma clang fp reassociate(on) contract(fast)\n#endif\n"
+        if spec.return_type == "f64"
+        else ""
+    )
     all_seq_params = [
         p for p, t in spec.param_types.items()
         if (t.startswith("list[") and not _parse_dict_keys(t)) or t in ("bytes", "ascii_str")
@@ -2805,7 +2845,7 @@ def _emit_tier3_wrapper_and_kernel(
             emitter_cls=_NativeExprEmitter,
             patch_deopt_frees=_patch_deopt_frees,
         )
-        if (not spec.custom_c_body and not can_parallel and use_unpacked)
+        if (allow_parallel and not spec.custom_c_body and not can_parallel and use_unpacked)
         else None
     )
 
@@ -2829,6 +2869,7 @@ def _emit_tier3_wrapper_and_kernel(
             simd_pragmas=(spec.return_type == "f64" and (use_unpacked or not has_containers)),
             hoisted_len_ge=hoisted_ge,
             len_aliases=len_aliases,
+            allow_parallel=allow_parallel,
         )
         opt_simd_math.emit_tier3_body(emitter, fn_node.body)
 
@@ -2865,6 +2906,7 @@ def _emit_tier3_wrapper_and_kernel(
                 simd_pragmas=(spec.return_type == "f64"),
                 hoisted_len_ge=hoisted_ge,
                 len_aliases=len_aliases,
+                allow_parallel=allow_parallel,
             )
             opt_simd_math.emit_tier3_body(simd_emitter, fn_node.body)
             extra_simd_code = (
@@ -3160,20 +3202,25 @@ def _emit_tier2_gated(
     helper_names: set[str],
     loop_depth: int = 0,
     parallel_reduction_var: str | None = None,
+    allow_parallel: bool = True,
 ) -> str:
     """Emit Tier 2: gated speculative C function with exact-type & overflow guards."""
     params = [a.arg for a in fn_node.args.args]
     ret_c = _c_scalar_type(spec.return_type)
 
-    par_int_res = opt_parallel.try_emit_tier2_parallel_int_kernel(
-        fn_node,
-        spec,
-        helper_names,
-        loop_depth,
-        parallel_reduction_var,
-        c_scalar_type=_c_scalar_type,
-        emitter_cls=_NativeExprEmitter,
-        patch_deopt_frees=_patch_deopt_frees,
+    par_int_res = (
+        opt_parallel.try_emit_tier2_parallel_int_kernel(
+            fn_node,
+            spec,
+            helper_names,
+            loop_depth,
+            parallel_reduction_var,
+            c_scalar_type=_c_scalar_type,
+            emitter_cls=_NativeExprEmitter,
+            patch_deopt_frees=_patch_deopt_frees,
+        )
+        if allow_parallel
+        else None
     )
     release_gil_t2 = False
     if par_int_res is not None:
@@ -3204,8 +3251,9 @@ def _emit_tier2_gated(
             helper_names=helper_names,
             checked_overflow=True,  # Always check int64 overflow in Tier 2!
             use_unpacked_buffers=False,  # Per-element guarded access!
+            allow_parallel=allow_parallel,
         )
-        emitter.allow_parallel_lcg = True
+        emitter.allow_parallel_lcg = allow_parallel
         for stmt in fn_node.body:
             emitter.emit_stmt(stmt)
         file_scope_prefix = "\n".join(getattr(emitter, "file_scope_code", []))
@@ -3627,7 +3675,9 @@ static inline PyObject **_pyblitz_acquire_tls_obj(Py_ssize_t n, int *is_heap_tem
             w.append("                        /* Phase 1: Branchless SIMD read-only compute into TLS scratch (ZERO writes to array('d')!) */")
             w.append("                        double *restrict _tmp_out = _tmp_buf;")
             w.append("                        uint64_t _nonfinite_bits = 0;")
+            w.append("                        #ifdef __clang__")
             w.append("                        #pragma clang loop vectorize(enable) interleave(enable)")
+            w.append("                        #endif")
             w.append(f"                        for (Py_ssize_t {ivar} = 0; {ivar} < _len_{target_param}; {ivar}++) {{")
             for d in body_decls:
                 w.append("                " + d)

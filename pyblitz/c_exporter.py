@@ -19,9 +19,11 @@ import ast
 from dataclasses import dataclass, field
 import importlib.util
 import inspect
+import os
 from pathlib import Path
 import platform
 import re
+import shutil
 import subprocess
 import sysconfig
 import tempfile
@@ -70,18 +72,21 @@ class CExportResult:
     wrapper_path: Path | None = None
     setup_path: Path | None = None
     verified: bool = False
+    portable_verified: bool = False
+    ubsan_enabled: bool = False
+    compiler_warnings: list[str] = field(default_factory=list)
     all_passed: bool = True
 
 
 _HELPER_MOD_ZERO_SLOW = """
-static __attribute__((noinline, cold)) int64_t _fast_mod_zero_slow(int64_t a, int64_t b) {
+static FAST_NOINLINE_COLD int64_t _fast_mod_zero_slow(int64_t a, int64_t b) {
     if (a == INT64_MIN && b == -1) return 0;
     return a % b;
 }
 """.lstrip()
 
 _HELPER_UNBOX_F64_SLOW = """
-static __attribute__((noinline, cold)) ExecStatus _fast_unbox_f64_slow(PyObject *obj, double *out) {
+static FAST_NOINLINE_COLD ExecStatus _fast_unbox_f64_slow(PyObject *obj, double *out) {
     if (PyFloat_CheckExact(obj)) {
         *out = PyFloat_AS_DOUBLE(obj);
         return EXEC_OK;
@@ -105,11 +110,11 @@ static inline ExecStatus _fast_ipow_checked(int64_t base, int64_t exp, int64_t *
     int64_t e = exp;
     while (e > 0) {
         if (e & 1) {
-            if (__builtin_mul_overflow(res, b, &res)) return DEOPT_OVERFLOW;
+            if (_fast_mul_ov_i64(res, b, &res)) return DEOPT_OVERFLOW;
         }
         e >>= 1;
         if (e > 0) {
-            if (__builtin_mul_overflow(b, b, &b)) return DEOPT_OVERFLOW;
+            if (_fast_mul_ov_i64(b, b, &b)) return DEOPT_OVERFLOW;
         }
     }
     *out = res;
@@ -211,6 +216,153 @@ def _neutralize_branding(code: str) -> str:
     return code
 
 
+def _make_portable_c(code: str) -> str:
+    """Rewrite GCC/Clang-specific extensions to portable C11/MSVC/GCC/Clang shims."""
+    code = code.replace("__builtin_expect(", "FAST_EXPECT(")
+    code = code.replace("__builtin_prefetch(", "FAST_PREFETCH(")
+    code = code.replace("__attribute__((noinline, cold))", "FAST_NOINLINE_COLD")
+    code = code.replace("__builtin_add_overflow(", "_fast_add_ov_i64(")
+    code = code.replace("__builtin_sub_overflow(", "_fast_sub_ov_i64(")
+    code = code.replace("__builtin_mul_overflow(", "_fast_mul_ov_i64(")
+    code = code.replace("__builtin_popcount(", "_fast_popcount32(")
+    code = re.sub(r"\*\s*restrict\b", "*FAST_RESTRICT", code)
+    code = re.sub(r"\b_Thread_local\b", "FAST_THREAD_LOCAL", code)
+    return code
+
+
+def _emit_portability_shim(code: str) -> str:
+    """Emit minimal cross-compiler portability macros & overflow helpers used by `code`."""
+    parts: list[str] = []
+    if "FAST_EXPECT(" in code:
+        parts.append(
+            "#if (defined(__GNUC__) || defined(__clang__)) && !defined(_MSC_VER) && !defined(FAST_PORTABLE_FALLBACK)\n"
+            "#define FAST_EXPECT(x, v) __builtin_expect((x), (v))\n"
+            "#else\n"
+            "#define FAST_EXPECT(x, v) (x)\n"
+            "#endif"
+        )
+    if "FAST_PREFETCH(" in code:
+        parts.append(
+            "#if (defined(__GNUC__) || defined(__clang__)) && !defined(_MSC_VER) && !defined(FAST_PORTABLE_FALLBACK)\n"
+            "#define FAST_PREFETCH(addr, rw, loc) __builtin_prefetch((addr), (rw), (loc))\n"
+            "#else\n"
+            "#define FAST_PREFETCH(addr, rw, loc) ((void)(addr), (void)(rw), (void)(loc))\n"
+            "#endif"
+        )
+    if "FAST_NOINLINE_COLD" in code:
+        parts.append(
+            "#if (defined(__GNUC__) || defined(__clang__)) && !defined(_MSC_VER) && !defined(FAST_PORTABLE_FALLBACK)\n"
+            "#define FAST_NOINLINE_COLD __attribute__((noinline, cold))\n"
+            "#elif defined(_MSC_VER)\n"
+            "#define FAST_NOINLINE_COLD __declspec(noinline)\n"
+            "#else\n"
+            "#define FAST_NOINLINE_COLD\n"
+            "#endif"
+        )
+    if "FAST_RESTRICT" in code:
+        parts.append(
+            "#if defined(_MSC_VER)\n"
+            "#define FAST_RESTRICT __restrict\n"
+            "#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 199901L && !defined(FAST_PORTABLE_FALLBACK)\n"
+            "#define FAST_RESTRICT restrict\n"
+            "#else\n"
+            "#define FAST_RESTRICT\n"
+            "#endif"
+        )
+    if "FAST_THREAD_LOCAL" in code:
+        parts.append(
+            "#if defined(_MSC_VER)\n"
+            "#define FAST_THREAD_LOCAL __declspec(thread)\n"
+            "#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L\n"
+            "#define FAST_THREAD_LOCAL _Thread_local\n"
+            "#elif defined(__GNUC__) || defined(__clang__)\n"
+            "#define FAST_THREAD_LOCAL __thread\n"
+            "#else\n"
+            "#define FAST_THREAD_LOCAL\n"
+            "#endif"
+        )
+    if "_fast_add_ov_i64(" in code:
+        parts.append(
+            "static inline int _fast_add_ov_i64(int64_t a, int64_t b, int64_t *out) {\n"
+            "#if (defined(__GNUC__) || defined(__clang__)) && !defined(_MSC_VER) && !defined(FAST_PORTABLE_FALLBACK)\n"
+            "    return __builtin_add_overflow(a, b, out);\n"
+            "#else\n"
+            "    if ((b > 0 && a > INT64_MAX - b) || (b < 0 && a < INT64_MIN - b)) return 1;\n"
+            "    *out = a + b;\n"
+            "    return 0;\n"
+            "#endif\n"
+            "}"
+        )
+    if "_fast_sub_ov_i64(" in code:
+        parts.append(
+            "static inline int _fast_sub_ov_i64(int64_t a, int64_t b, int64_t *out) {\n"
+            "#if (defined(__GNUC__) || defined(__clang__)) && !defined(_MSC_VER) && !defined(FAST_PORTABLE_FALLBACK)\n"
+            "    return __builtin_sub_overflow(a, b, out);\n"
+            "#else\n"
+            "    if ((b < 0 && a > INT64_MAX + b) || (b > 0 && a < INT64_MIN + b)) return 1;\n"
+            "    *out = a - b;\n"
+            "    return 0;\n"
+            "#endif\n"
+            "}"
+        )
+    if "_fast_mul_ov_i64(" in code:
+        parts.append(
+            "static inline int _fast_mul_ov_i64(int64_t a, int64_t b, int64_t *out) {\n"
+            "#if (defined(__GNUC__) || defined(__clang__)) && !defined(_MSC_VER) && !defined(FAST_PORTABLE_FALLBACK)\n"
+            "    return __builtin_mul_overflow(a, b, out);\n"
+            "#else\n"
+            "    if (a == 0 || b == 0) { *out = 0; return 0; }\n"
+            "    if ((a == -1 && b == INT64_MIN) || (b == -1 && a == INT64_MIN)) return 1;\n"
+            "    if (a > 0) {\n"
+            "        if (b > 0) { if (a > INT64_MAX / b) return 1; }\n"
+            "        else       { if (b < INT64_MIN / a) return 1; }\n"
+            "    } else {\n"
+            "        if (b > 0) { if (a < INT64_MIN / b) return 1; }\n"
+            "        else       { if (a < INT64_MAX / b) return 1; }\n"
+            "    }\n"
+            "    *out = a * b;\n"
+            "    return 0;\n"
+            "#endif\n"
+            "}"
+        )
+    if "_fast_popcount32(" in code:
+        parts.append(
+            "static inline int _fast_popcount32(uint32_t x) {\n"
+            "#if (defined(__GNUC__) || defined(__clang__)) && !defined(_MSC_VER) && !defined(FAST_PORTABLE_FALLBACK)\n"
+            "    return __builtin_popcount(x);\n"
+            "#else\n"
+            "    x = x - ((x >> 1) & 0x55555555U);\n"
+            "    x = (x & 0x33333333U) + ((x >> 2) & 0x33333333U);\n"
+            "    return (int)((((x + (x >> 4)) & 0x0F0F0F0FU) * 0x01010101U) >> 24);\n"
+            "#endif\n"
+            "}"
+        )
+    return "\n".join(parts) + ("\n" if parts else "")
+
+
+def _validate_exported_c(c_source: str, *, include_parallel: bool) -> None:
+    """Run defensive static portability & cleanliness assertions on emitted standalone C."""
+    if "pyblitz" in c_source.lower():
+        raise RuntimeError("Defensive check failed: leaked internal `pyblitz` identifier in exported C.")
+    if not include_parallel:
+        if "#include <pthread.h>" in c_source:
+            raise RuntimeError("Defensive check failed: `<pthread.h>` emitted in single-threaded export.")
+        if "#include <stdatomic.h>" in c_source:
+            raise RuntimeError("Defensive check failed: `<stdatomic.h>` emitted in single-threaded export.")
+
+    in_clang_guard = False
+    for lineno, line in enumerate(c_source.splitlines(), start=1):
+        stripped = line.strip()
+        if stripped in ("#ifdef __clang__", "#if defined(__clang__)"):
+            in_clang_guard = True
+        elif stripped.startswith("#endif"):
+            in_clang_guard = False
+        elif stripped.startswith("#pragma clang") and not in_clang_guard:
+            raise RuntimeError(
+                f"Defensive check failed: unguarded `#pragma clang` at line {lineno} in exported C."
+            )
+
+
 def _emit_wrapper_py(module_name: str, source_name: str, funcs: list[ExportedFunctionInfo]) -> str:
     lines = [
         f'"""Drop-in pure-Python fallback wrapper for standalone C module `{module_name}`."""',
@@ -243,60 +395,116 @@ def _emit_wrapper_py(module_name: str, source_name: str, funcs: list[ExportedFun
 
 
 def _emit_setup_py(module_name: str, c_filename: str, include_parallel: bool) -> str:
-    extra_args = ["-O3", "-fno-math-errno", "-fno-trapping-math"]
+    unix_args = ["-O3", "-std=c11", "-fno-math-errno", "-fno-trapping-math"]
     if include_parallel:
-        extra_args.append("-pthread")
+        unix_args.append("-pthread")
+    msvc_args = ["/O2", "/std:c11"]
     return (
-        "from setuptools import Extension, setup\n\n"
+        "from setuptools import Extension, setup\n"
+        "from setuptools.command.build_ext import build_ext\n\n"
+        "class PortableBuildExt(build_ext):\n"
+        "    def build_extensions(self):\n"
+        "        ctype = self.compiler.compiler_type\n"
+        f"        flags = {msvc_args!r} if ctype == 'msvc' else {unix_args!r}\n"
+        "        for ext in self.extensions:\n"
+        "            ext.extra_compile_args = list(flags)\n"
+        "        super().build_extensions()\n\n"
         "ext = Extension(\n"
         f"    {module_name!r},\n"
         f"    sources=[{c_filename!r}],\n"
-        f"    extra_compile_args={extra_args!r},\n"
         ")\n\n"
         "setup(\n"
         f"    name={module_name!r},\n"
         "    version='0.1.0',\n"
         "    ext_modules=[ext],\n"
+        "    cmdclass={'build_ext': PortableBuildExt},\n"
         ")\n"
     )
 
 
-def _compile_standalone_c(c_source: str, module_name: str, build_dir: Path, include_parallel: bool) -> Path:
-    """Compile a standalone exported `.c` file using clang -O3 with zero pyblitz dependencies."""
+def _select_c_compiler() -> str:
+    env_cc = os.environ.get("CC")
+    if env_cc and shutil.which(env_cc.split()[0]):
+        return env_cc.split()[0]
+    for candidate in ("clang", "gcc", "cc"):
+        if shutil.which(candidate):
+            return candidate
+    raise RuntimeError("No C compiler found on PATH (tried $CC, clang, gcc, cc).")
+
+
+def _compile_standalone_c(
+    c_source: str,
+    module_name: str,
+    build_dir: Path,
+    include_parallel: bool,
+    *,
+    strict: bool = True,
+    sanitize: bool = True,
+    extra_defines: list[str] | None = None,
+    compiler: str | None = None,
+) -> tuple[Path, list[str], bool]:
+    """Compile a standalone exported `.c` file with zero pyblitz dependencies.
+
+    Returns ``(so_path, warnings_list, ubsan_used)``.
+    """
     ext_suffix = sysconfig.get_config_var("EXT_SUFFIX") or ".so"
     c_path = build_dir / f"{module_name}.c"
     so_path = build_dir / f"{module_name}{ext_suffix}"
     c_path.write_text(c_source, encoding="utf-8")
 
+    cc = compiler or _select_c_compiler()
     include_dir = sysconfig.get_paths()["include"]
-    cmd = [
-        "clang",
-        "-O3",
-        "-fno-math-errno",
-        "-fno-trapping-math",
-        "-shared",
-        "-fPIC",
-        f"-I{include_dir}",
-        str(c_path),
-        "-o",
-        str(so_path),
-        "-lm",
-    ]
-    if include_parallel:
-        cmd.append("-pthread")
-    if platform.system() == "Darwin":
-        cmd.extend(["-undefined", "dynamic_lookup"])
-        if platform.machine() == "arm64":
-            cmd.append("-mcpu=native")
-    else:
-        cmd.append("-march=native")
 
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    def _build_cmd(use_ubsan: bool) -> list[str]:
+        cmd = [
+            cc,
+            "-O2" if use_ubsan else "-O3",
+            "-std=c11",
+            "-fno-math-errno",
+            "-fno-trapping-math",
+            "-shared",
+            "-fPIC",
+        ]
+        if strict:
+            cmd.extend(
+                [
+                    "-Wall",
+                    "-Wextra",
+                    "-Wunknown-pragmas",
+                    "-Werror=implicit-function-declaration",
+                    "-Werror=return-type",
+                    "-Werror=incompatible-pointer-types",
+                ]
+            )
+        if use_ubsan:
+            cmd.extend(["-fsanitize=undefined", "-fsanitize-trap=undefined"])
+        for d in extra_defines or ():
+            cmd.append(f"-D{d}")
+        cmd.extend([f"-I{include_dir}", str(c_path), "-o", str(so_path), "-lm"])
+        if include_parallel:
+            cmd.append("-pthread")
+        if platform.system() == "Darwin":
+            cmd.extend(["-undefined", "dynamic_lookup"])
+            if platform.machine() == "arm64" and not extra_defines:
+                cmd.append("-mcpu=native")
+        elif not extra_defines:
+            cmd.append("-march=native")
+        return cmd
+
+    ubsan_used = bool(sanitize)
+    proc = subprocess.run(_build_cmd(ubsan_used), capture_output=True, text=True)
+    if proc.returncode != 0 and ubsan_used and (
+        "sanitize" in proc.stderr.lower() or "unrecognized" in proc.stderr.lower()
+    ):
+        ubsan_used = False
+        proc = subprocess.run(_build_cmd(False), capture_output=True, text=True)
+
     if proc.returncode != 0:
         raise RuntimeError(
-            f"Standalone C compilation failed (exit {proc.returncode}):\n{proc.stderr}"
+            f"Standalone C compilation failed (compiler={cc}, exit {proc.returncode}):\n{proc.stderr}"
         )
-    return so_path
+    warnings_list = [ln for ln in proc.stderr.splitlines() if "warning:" in ln.lower()]
+    return so_path, warnings_list, ubsan_used
 
 
 def _values_equal(expected: Any, actual: Any, rtol: float = 1e-6) -> bool:
@@ -359,6 +567,7 @@ def export_c_module(
     functions: list[str] | None = None,
     include_parallel: bool = False,
     verify: bool = True,
+    verify_portable: bool = True,
     emit_wrapper: bool = False,
     emit_setup: bool = False,
     provider: str = "offline",
@@ -466,6 +675,7 @@ def export_c_module(
                     plan.trust_elide_entry_gates,
                     facts.loop_depth,
                     parallel_reduction_var=par_var,
+                    allow_parallel=include_parallel,
                 )
             )
             tiers_included.append(3)
@@ -478,6 +688,7 @@ def export_c_module(
                     helper_names,
                     loop_depth=facts.loop_depth,
                     parallel_reduction_var=par_var,
+                    allow_parallel=include_parallel,
                 )
             )
             tiers_included.append(2)
@@ -568,12 +779,14 @@ def export_c_module(
             f"No eligible functions to export from {src_path.name}. Skipped: {skipped}"
         )
 
-    combined_body = _neutralize_branding(
-        "\n".join(emitted_inline_helpers.values())
-        + "\n"
-        + "\n".join(fn_code_blocks)
-        + "\n"
-        + "\n".join(py_entry_blocks)
+    combined_body = _make_portable_c(
+        _neutralize_branding(
+            "\n".join(emitted_inline_helpers.values())
+            + "\n"
+            + "\n".join(fn_code_blocks)
+            + "\n"
+            + "\n".join(py_entry_blocks)
+        )
     )
 
     needs_simd_math = (
@@ -593,9 +806,40 @@ def export_c_module(
     needs_ipow_fast = "_fast_ipow_fast" in combined_body
     needs_critical = "FAST_CRITICAL_BEGIN" in combined_body
 
+    simd_math_code = (
+        _make_portable_c(_neutralize_branding(opt_simd_math.EMIT_C_HELPERS))
+        if needs_simd_math
+        else ""
+    )
+    pool_code = ""
+    if needs_pool:
+        if include_parallel:
+            pool_code = _make_portable_c(
+                _neutralize_branding(
+                    _strip_telemetry(
+                        opt_parallel.emit_spin_pool_runtime(
+                            include_simd_math_trampolines=needs_simd_math
+                        )
+                    )
+                )
+            )
+        else:
+            pool_code = _SINGLE_THREAD_POOL_SHIM
+
+    extra_helpers_code = "".join(
+        [
+            _HELPER_MOD_ZERO_SLOW if needs_mod_zero_slow else "",
+            _HELPER_UNBOX_F64_SLOW if needs_unbox_f64_slow else "",
+            _HELPER_IPOW_CHECKED if needs_ipow_checked else "",
+            _HELPER_IPOW_FAST if needs_ipow_fast else "",
+        ]
+    )
+    all_code_for_shim = simd_math_code + pool_code + extra_helpers_code + combined_body
+    portability_shim = _emit_portability_shim(all_code_for_shim)
+
     # Assemble clean minimal header
     header_lines = [
-        f"/* Standalone C11 CPython extension: {mod_name}",
+        f"/* Standalone portable C11 CPython extension: {mod_name}",
         f" * Exported functions: {', '.join(f.name for f in exported_infos)}",
         " * Zero external runtime dependencies — returns NotImplemented on fallback.",
         " */",
@@ -606,15 +850,21 @@ def export_c_module(
         "#include <string.h>",
         "#include <math.h>",
     ]
-    needs_atomics = "_Atomic" in combined_body or "atomic_" in combined_body
+    needs_atomics = bool(
+        re.search(
+            r"\b(_Atomic|atomic_(?:init|load|store|fetch_add|fetch_sub|exchange|compare_exchange))\b",
+            all_code_for_shim,
+        )
+    )
     if include_parallel and needs_pool:
         header_lines.extend(
             [
+                "#if defined(_WIN32)",
+                '#error "Parallel export (--parallel) requires POSIX pthreads; re-export without --parallel for Windows MSVC builds."',
+                "#endif",
                 "#include <pthread.h>",
                 "#include <stdatomic.h>",
-                "#ifndef _WIN32",
                 "#include <unistd.h>",
-                "#endif",
             ]
         )
     elif needs_atomics:
@@ -654,40 +904,24 @@ def export_c_module(
     )
 
     sections = ["\n".join(header_lines)]
-
-    if needs_simd_math:
-        sections.append(_neutralize_branding(opt_simd_math.EMIT_C_HELPERS))
-    if needs_pool:
-        if include_parallel:
-            sections.append(
-                _neutralize_branding(
-                    _strip_telemetry(
-                        opt_parallel.emit_spin_pool_runtime(
-                            include_simd_math_trampolines=needs_simd_math
-                        )
-                    )
-                )
-            )
-        else:
-            sections.append(_SINGLE_THREAD_POOL_SHIM)
+    if portability_shim:
+        sections.append(portability_shim)
+    if simd_math_code:
+        sections.append(simd_math_code)
+    if pool_code:
+        sections.append(pool_code)
 
     if any_soa_attr:
         sections.append("static PyObject *_ATTR_SOA_COLS = NULL;")
     for k in sorted(all_dict_keys):
         sections.append(f"static PyObject *_KEY_{k} = NULL;")
 
-    if needs_mod_zero_slow:
-        sections.append(_HELPER_MOD_ZERO_SLOW)
-    if needs_unbox_f64_slow:
-        sections.append(_HELPER_UNBOX_F64_SLOW)
-    if needs_ipow_checked:
-        sections.append(_HELPER_IPOW_CHECKED)
-    if needs_ipow_fast:
-        sections.append(_HELPER_IPOW_FAST)
+    if extra_helpers_code:
+        sections.append(extra_helpers_code)
 
     sections.append(combined_body)
 
-    # Module definition & PyInit
+    # Module definition & PyInit (all 9 PyModuleDef fields initialized cleanly)
     init_lines = [
         "",
         f"static PyMethodDef {mod_name}_methods[] = {{",
@@ -700,7 +934,11 @@ def export_c_module(
         f'    "{mod_name}",',
         f'    "Standalone native C11 acceleration module for {src_path.name}",',
         "    -1,",
-        f"    {mod_name}_methods",
+        f"    {mod_name}_methods,",
+        "    NULL,",
+        "    NULL,",
+        "    NULL,",
+        "    NULL",
         "};",
         "",
         f"PyMODINIT_FUNC PyInit_{mod_name}(void) {{",
@@ -721,6 +959,7 @@ def export_c_module(
     sections.append("\n".join(init_lines))
 
     c_source = "\n".join(sections)
+    _validate_exported_c(c_source, include_parallel=include_parallel)
     out_c.write_text(c_source, encoding="utf-8")
 
     wrapper_path: Path | None = None
@@ -740,40 +979,79 @@ def export_c_module(
         )
 
     all_passed = True
-    if verify:
-        with tempfile.TemporaryDirectory() as tmp:
-            so_path = _compile_standalone_c(
-                c_source, mod_name, Path(tmp), include_parallel=include_parallel
-            )
-            spec = importlib.util.spec_from_file_location(mod_name, str(so_path))
-            if spec is None or spec.loader is None:
-                raise RuntimeError(f"Failed to import compiled standalone extension {so_path}")
-            ext_mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(ext_mod)
+    portable_verified = False
+    ubsan_enabled = False
+    compiler_warnings: list[str] = []
 
-            for info in exported_infos:
-                orig_fn, facts, plan = plans_by_name[info.name]
-                c_fn = getattr(ext_mod, info.name)
-                fuzz_cases = generate_auto_fuzz_cases(facts, plan)
-                passed = 0
-                first_fail: str | None = None
-                for tc in fuzz_cases:
-                    args_py = tuple(_clone_arg(a) for a in tc.args)
-                    args_c = tuple(_clone_arg(a) for a in tc.args)
-                    exp = _eval_py(orig_fn, args_py)
-                    act = _eval_with_fallback(c_fn, orig_fn, args_c)
-                    ok = _values_equal(exp, act, rtol=tc.float_rtol)
-                    if ok and facts.mutates_containers:
-                        ok = _values_equal(args_py[0], args_c[0], rtol=tc.float_rtol)
-                    if ok:
-                        passed += 1
-                    elif first_fail is None:
-                        first_fail = f"{tc.name} ({tc.category}): expected {exp!r}, got {act!r}"
+    def _run_fuzz_pass(so_path: Path, tag: str) -> bool:
+        spec = importlib.util.spec_from_file_location(mod_name, str(so_path))
+        if spec is None or spec.loader is None:
+            raise RuntimeError(f"Failed to import compiled standalone extension {so_path}")
+        ext_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ext_mod)
+
+        pass_ok = True
+        for info in exported_infos:
+            orig_fn, facts, plan = plans_by_name[info.name]
+            c_fn = getattr(ext_mod, info.name)
+            fuzz_cases = generate_auto_fuzz_cases(facts, plan)
+            passed = 0
+            first_fail: str | None = None
+            for tc in fuzz_cases:
+                args_py = tuple(_clone_arg(a) for a in tc.args)
+                args_c = tuple(_clone_arg(a) for a in tc.args)
+                exp = _eval_py(orig_fn, args_py)
+                act = _eval_with_fallback(c_fn, orig_fn, args_c)
+                ok = _values_equal(exp, act, rtol=tc.float_rtol)
+                if ok and facts.mutates_containers:
+                    ok = _values_equal(args_py[0], args_c[0], rtol=tc.float_rtol)
+                if ok:
+                    passed += 1
+                elif first_fail is None:
+                    first_fail = f"[{tag}] {tc.name} ({tc.category}): expected {exp!r}, got {act!r}"
+            if tag == "native":
                 info.fuzz_passed = passed
                 info.fuzz_total = len(fuzz_cases)
                 info.verified = passed == len(fuzz_cases)
                 info.failure_detail = first_fail
-                if not info.verified:
+            elif passed != len(fuzz_cases):
+                info.verified = False
+                info.failure_detail = first_fail
+            if passed != len(fuzz_cases):
+                pass_ok = False
+        return pass_ok
+
+    if verify:
+        with tempfile.TemporaryDirectory() as tmp_native:
+            so_native, warns_native, ubsan_native = _compile_standalone_c(
+                c_source,
+                mod_name,
+                Path(tmp_native),
+                include_parallel=include_parallel,
+                strict=True,
+                sanitize=True,
+            )
+            compiler_warnings.extend(warns_native)
+            ubsan_enabled = ubsan_native
+            if not _run_fuzz_pass(so_native, "native"):
+                all_passed = False
+
+        if verify_portable:
+            with tempfile.TemporaryDirectory() as tmp_port:
+                so_port, warns_port, ubsan_port = _compile_standalone_c(
+                    c_source,
+                    mod_name,
+                    Path(tmp_port),
+                    include_parallel=include_parallel,
+                    strict=True,
+                    sanitize=True,
+                    extra_defines=["FAST_PORTABLE_FALLBACK", "FAST_NO_INT128"],
+                )
+                compiler_warnings.extend(warns_port)
+                ubsan_enabled = ubsan_enabled and ubsan_port
+                portable_ok = _run_fuzz_pass(so_port, "portable")
+                portable_verified = portable_ok
+                if not portable_ok:
                     all_passed = False
 
     return CExportResult(
@@ -786,5 +1064,8 @@ def export_c_module(
         wrapper_path=wrapper_path,
         setup_path=setup_path,
         verified=verify,
+        portable_verified=portable_verified,
+        ubsan_enabled=ubsan_enabled,
+        compiler_warnings=compiler_warnings,
         all_passed=all_passed,
     )

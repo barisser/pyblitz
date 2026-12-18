@@ -42,7 +42,7 @@ EMIT_C_HELPERS: str = r"""
 /* Tier 3 Auto-Vectorizable Portable Pure-C11 SIMD Transcendentals           */
 /* ------------------------------------------------------------------------- */
 #define PYBLITZ_HAS_SIMD_MATH 1
-#if defined(__aarch64__) || defined(_M_ARM64)
+#if (defined(__aarch64__) || defined(_M_ARM64)) && !defined(FAST_PORTABLE_FALLBACK)
 #include <arm_neon.h>
 #endif
 
@@ -221,7 +221,7 @@ static inline double _pyblitz_fast_log(double x) {
     return (((ix >> 52) - 1ULL) < 2046ULL) ? res : NAN;
 }
 
-#if defined(__aarch64__) || defined(_M_ARM64)
+#if (defined(__aarch64__) || defined(_M_ARM64)) && !defined(FAST_PORTABLE_FALLBACK)
 static inline float64x2_t _pyblitz_vexp_unchecked_f64x2(float64x2_t x) {
     const float64x2_t INV_LN2 = vdupq_n_f64(0x1.71547652b82fep+0);
     const float64x2_t LN2     = vdupq_n_f64(0x1.62e42fefa39efp-1);
@@ -257,7 +257,7 @@ static inline double _pyblitz_fast_exp_sum_f64(
     const double *restrict xs, Py_ssize_t lo, Py_ssize_t hi, double bias
 ) {
     Py_ssize_t i = lo;
-#if defined(__aarch64__) || defined(_M_ARM64)
+#if (defined(__aarch64__) || defined(_M_ARM64)) && !defined(FAST_PORTABLE_FALLBACK)
     float64x2_t acc0 = vdupq_n_f64(0.0);
     float64x2_t acc1 = vdupq_n_f64(0.0);
     float64x2_t vbias = vdupq_n_f64(bias);
@@ -309,7 +309,7 @@ static inline ExecStatus _pyblitz_fast_exp_sum_pylist_f64(
     PyObject *const *restrict items = ((PyListObject *)list_obj)->ob_item;
     Py_ssize_t i = lo;
     Py_ssize_t npf = (hi > 19) ? (hi - 19) : 0;
-#if defined(__aarch64__) || defined(_M_ARM64)
+#if (defined(__aarch64__) || defined(_M_ARM64)) && !defined(FAST_PORTABLE_FALLBACK)
     float64x2_t acc0 = vdupq_n_f64(0.0);
     float64x2_t acc1 = vdupq_n_f64(0.0);
     float64x2_t vbias = vdupq_n_f64(bias);
@@ -383,7 +383,7 @@ static inline double _pyblitz_fast_minmax_f64(
 ) {
     double m = init_val;
     Py_ssize_t i = lo;
-#if defined(__aarch64__) || defined(_M_ARM64)
+#if (defined(__aarch64__) || defined(_M_ARM64)) && !defined(FAST_PORTABLE_FALLBACK)
     if (hi - lo >= 8) {
         float64x2_t v0 = vdupq_n_f64(m);
         float64x2_t v1 = v0, v2 = v0, v3 = v0;
@@ -459,7 +459,7 @@ static inline ExecStatus _pyblitz_fast_minmax_pylist_f64(
     PyObject *const *restrict items = ((PyListObject *)list_obj)->ob_item;
     Py_ssize_t i = lo;
     Py_ssize_t npf = (hi > 19) ? (hi - 19) : 0;
-#if defined(__aarch64__) || defined(_M_ARM64)
+#if (defined(__aarch64__) || defined(_M_ARM64)) && !defined(FAST_PORTABLE_FALLBACK)
     float64x2_t vm0 = vdupq_n_f64(init_val);
     float64x2_t vm1 = vm0;
     if (is_max) {
@@ -578,7 +578,7 @@ static inline double _pyblitz_fast_exp_sum_unchecked_f64(
     const double *restrict xs, Py_ssize_t n, double bias
 ) {
     Py_ssize_t i = 0;
-#if defined(__aarch64__) || defined(_M_ARM64)
+#if (defined(__aarch64__) || defined(_M_ARM64)) && !defined(FAST_PORTABLE_FALLBACK)
     float64x2_t acc0 = vdupq_n_f64(0.0);
     float64x2_t acc1 = vdupq_n_f64(0.0);
     float64x2_t vbias = vdupq_n_f64(bias);
@@ -618,7 +618,7 @@ static inline ExecStatus _pyblitz_fast_online_max_exp_f64(
     if (n <= 0) return DEOPT_LENGTH;
     double hi = xs[0], lo = xs[0];
     Py_ssize_t i = 1;
-#if defined(__aarch64__) || defined(_M_ARM64)
+#if (defined(__aarch64__) || defined(_M_ARM64)) && !defined(FAST_PORTABLE_FALLBACK)
     if (n >= 8) {
         float64x2_t mx0 = vld1q_f64(xs),     mx1 = vld1q_f64(xs + 2);
         float64x2_t mx2 = vld1q_f64(xs + 4), mx3 = vld1q_f64(xs + 6);
@@ -690,7 +690,7 @@ static inline ExecStatus _pyblitz_fast_online_max_exp_pylist_f64(
 
     Py_ssize_t i = seed_n;
     Py_ssize_t npf = (n > 19) ? (n - 19) : 0;
-#if defined(__aarch64__) || defined(_M_ARM64)
+#if (defined(__aarch64__) || defined(_M_ARM64)) && !defined(FAST_PORTABLE_FALLBACK)
     float64x2_t acc0 = vdupq_n_f64(0.0);
     float64x2_t acc1 = vdupq_n_f64(0.0);
     float64x2_t vm = vdupq_n_f64(m);
@@ -1050,7 +1050,7 @@ def try_emit_tier3_exp_sum_loop(
     )
     emitter._emit(f"const double {bias_tmp} = {bias_expr};")
     if emitter.use_unpacked_buffers:
-        if not getattr(emitter, "parallel_slice_mode", None):
+        if getattr(emitter, "allow_parallel", True) and not getattr(emitter, "parallel_slice_mode", None):
             span_tmp = emitter._next_tmp("es_span")
             ctx_tmp = emitter._next_tmp("es_ctx")
             req_tmp = emitter._next_tmp("es_req")
@@ -1357,76 +1357,81 @@ def _try_emit_tier3_online_max_exp_fusion(
 
     rc = emitter._next_tmp("lse_rc")
     if emitter.use_unpacked_buffers:
-        ctx_tmp = emitter._next_tmp("lse_ctx")
-        req_tmp = emitter._next_tmp("lse_req")
-        nt_tmp = emitter._next_tmp("lse_nt")
-        t_idx = emitter._next_tmp("lse_t")
-        gm_tmp = emitter._next_tmp("lse_gm")
-        gs_tmp = emitter._next_tmp("lse_gs")
-        dm_tmp = emitter._next_tmp("lse_dm")
-        emitter._emit(f"ExecStatus {rc} = EXEC_OK;")
-        emitter._emit(
-            f"if (_len_{list_param} >= 8192 && _len_{list_param} <= (INT64_MAX / PYBLITZ_MAX_THREADS)) {{"
-        )
-        emitter.indent += 1
-        emitter._emit(f"_PyBlitzOnlineLseParCtx {ctx_tmp};")
-        emitter._emit(f"{ctx_tmp}.xs = _buf_{list_param};")
-        emitter._emit(f"{ctx_tmp}.n = _len_{list_param};")
-        emitter._emit(f"int {req_tmp} = (int)(_len_{list_param} / 2048);")
-        emitter._emit(f"if ({req_tmp} > PYBLITZ_MAX_THREADS) {req_tmp} = PYBLITZ_MAX_THREADS;")
-        emitter._emit(
-            f"int {nt_tmp} = _pyblitz_pool_run(_pyblitz_online_lse_par_trampoline, &{ctx_tmp}, {req_tmp});"
-        )
-        emitter._emit("PYBLITZ_STAT_INC(_stat_parallel_hits);")
-        emitter._emit(f"if (__builtin_expect({nt_tmp} > 0, 1)) {{")
-        emitter.indent += 1
-        emitter._emit(f"for (int {t_idx} = 0; {t_idx} < {nt_tmp}; {t_idx}++) {{")
-        emitter.indent += 1
-        emitter._emit(
-            f"if (__builtin_expect({ctx_tmp}.statuses[{t_idx}] != EXEC_OK, 0)) return {ctx_tmp}.statuses[{t_idx}];"
-        )
-        emitter.indent -= 1
-        emitter._emit("}")
-        emitter._emit(f"double {gm_tmp} = {ctx_tmp}.maxs[0];")
-        emitter._emit(f"for (int {t_idx} = 1; {t_idx} < {nt_tmp}; {t_idx}++) {{")
-        emitter.indent += 1
-        emitter._emit(
-            f"if ({ctx_tmp}.maxs[{t_idx}] > {gm_tmp} || {ctx_tmp}.maxs[{t_idx}] != {ctx_tmp}.maxs[{t_idx}]) {gm_tmp} = {ctx_tmp}.maxs[{t_idx}];"
-        )
-        emitter.indent -= 1
-        emitter._emit("}")
-        emitter._emit(f"if (__builtin_expect(!isfinite({gm_tmp}), 0)) return DEOPT_NUMERIC;")
-        emitter._emit(f"double {gs_tmp} = 0.0;")
-        emitter._emit(f"for (int {t_idx} = 0; {t_idx} < {nt_tmp}; {t_idx}++) {{")
-        emitter.indent += 1
-        emitter._emit(f"double {dm_tmp} = {ctx_tmp}.maxs[{t_idx}] - {gm_tmp};")
-        emitter._emit(
-            f"{gs_tmp} += ({dm_tmp} == 0.0) ? {ctx_tmp}.sums[{t_idx}] : ({ctx_tmp}.sums[{t_idx}] * exp({dm_tmp}));"
-        )
-        emitter.indent -= 1
-        emitter._emit("}")
-        emitter._emit(f"{m_var} = {gm_tmp};")
-        emitter._emit(f"{s_var} = {gs_tmp};")
-        emitter.indent -= 1
-        emitter._emit("} else {")
-        emitter.indent += 1
-        emitter._emit(
-            f"{rc} = _pyblitz_fast_online_max_exp_f64(_buf_{list_param}, _len_{list_param}, &{m_var}, &{s_var});"
-        )
-        emitter.indent -= 1
-        emitter._emit("}")
-        emitter.indent -= 1
-        emitter._emit("} else {")
-        emitter.indent += 1
-        emitter._emit(
-            f"{rc} = _pyblitz_fast_online_max_exp_f64(_buf_{list_param}, _len_{list_param}, &{m_var}, &{s_var});"
-        )
-        emitter.indent -= 1
-        emitter._emit("}")
+        if getattr(emitter, "allow_parallel", True):
+            ctx_tmp = emitter._next_tmp("lse_ctx")
+            req_tmp = emitter._next_tmp("lse_req")
+            nt_tmp = emitter._next_tmp("lse_nt")
+            t_idx = emitter._next_tmp("lse_t")
+            gm_tmp = emitter._next_tmp("lse_gm")
+            gs_tmp = emitter._next_tmp("lse_gs")
+            dm_tmp = emitter._next_tmp("lse_dm")
+            emitter._emit(f"ExecStatus {rc} = EXEC_OK;")
+            emitter._emit(
+                f"if (_len_{list_param} >= 8192 && _len_{list_param} <= (INT64_MAX / PYBLITZ_MAX_THREADS)) {{"
+            )
+            emitter.indent += 1
+            emitter._emit(f"_PyBlitzOnlineLseParCtx {ctx_tmp};")
+            emitter._emit(f"{ctx_tmp}.xs = _buf_{list_param};")
+            emitter._emit(f"{ctx_tmp}.n = _len_{list_param};")
+            emitter._emit(f"int {req_tmp} = (int)(_len_{list_param} / 2048);")
+            emitter._emit(f"if ({req_tmp} > PYBLITZ_MAX_THREADS) {req_tmp} = PYBLITZ_MAX_THREADS;")
+            emitter._emit(
+                f"int {nt_tmp} = _pyblitz_pool_run(_pyblitz_online_lse_par_trampoline, &{ctx_tmp}, {req_tmp});"
+            )
+            emitter._emit("PYBLITZ_STAT_INC(_stat_parallel_hits);")
+            emitter._emit(f"if (__builtin_expect({nt_tmp} > 0, 1)) {{")
+            emitter.indent += 1
+            emitter._emit(f"for (int {t_idx} = 0; {t_idx} < {nt_tmp}; {t_idx}++) {{")
+            emitter.indent += 1
+            emitter._emit(
+                f"if (__builtin_expect({ctx_tmp}.statuses[{t_idx}] != EXEC_OK, 0)) return {ctx_tmp}.statuses[{t_idx}];"
+            )
+            emitter.indent -= 1
+            emitter._emit("}")
+            emitter._emit(f"double {gm_tmp} = {ctx_tmp}.maxs[0];")
+            emitter._emit(f"for (int {t_idx} = 1; {t_idx} < {nt_tmp}; {t_idx}++) {{")
+            emitter.indent += 1
+            emitter._emit(
+                f"if ({ctx_tmp}.maxs[{t_idx}] > {gm_tmp} || {ctx_tmp}.maxs[{t_idx}] != {ctx_tmp}.maxs[{t_idx}]) {gm_tmp} = {ctx_tmp}.maxs[{t_idx}];"
+            )
+            emitter.indent -= 1
+            emitter._emit("}")
+            emitter._emit(f"if (__builtin_expect(!isfinite({gm_tmp}), 0)) return DEOPT_NUMERIC;")
+            emitter._emit(f"double {gs_tmp} = 0.0;")
+            emitter._emit(f"for (int {t_idx} = 0; {t_idx} < {nt_tmp}; {t_idx}++) {{")
+            emitter.indent += 1
+            emitter._emit(f"double {dm_tmp} = {ctx_tmp}.maxs[{t_idx}] - {gm_tmp};")
+            emitter._emit(
+                f"{gs_tmp} += ({dm_tmp} == 0.0) ? {ctx_tmp}.sums[{t_idx}] : ({ctx_tmp}.sums[{t_idx}] * exp({dm_tmp}));"
+            )
+            emitter.indent -= 1
+            emitter._emit("}")
+            emitter._emit(f"{m_var} = {gm_tmp};")
+            emitter._emit(f"{s_var} = {gs_tmp};")
+            emitter.indent -= 1
+            emitter._emit("} else {")
+            emitter.indent += 1
+            emitter._emit(
+                f"{rc} = _pyblitz_fast_online_max_exp_f64(_buf_{list_param}, _len_{list_param}, &{m_var}, &{s_var});"
+            )
+            emitter.indent -= 1
+            emitter._emit("}")
+            emitter.indent -= 1
+            emitter._emit("} else {")
+            emitter.indent += 1
+            emitter._emit(
+                f"{rc} = _pyblitz_fast_online_max_exp_f64(_buf_{list_param}, _len_{list_param}, &{m_var}, &{s_var});"
+            )
+            emitter.indent -= 1
+            emitter._emit("}")
+        else:
+            emitter._emit(
+                f"ExecStatus {rc} = _pyblitz_fast_online_max_exp_f64(_buf_{list_param}, _len_{list_param}, &{m_var}, &{s_var});"
+            )
     else:
         from . import opt_par_pylist
 
-        if opt_par_pylist.ensure_par_pylist_online_lse_helper(emitter):
+        if getattr(emitter, "allow_parallel", True) and opt_par_pylist.ensure_par_pylist_online_lse_helper(emitter):
             emitter._emit(
                 f"ExecStatus {rc} = _pyblitz_par_online_max_exp_pylist_f64({list_param}, _len_{list_param}, &{m_var}, &{s_var});"
             )

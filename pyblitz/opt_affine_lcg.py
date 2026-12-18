@@ -341,6 +341,9 @@ def try_emit_affine_hoisted_loop(
 
     st_tmp = emitter._next_tmp("ast")
     emitter._emit(f"const int64_t {st_tmp} = (int64_t)({start_c});")
+    emitter._emit(f"if ({stop_tmp} > {st_tmp}) {{")
+    emitter.indent += 1
+    emitter._emit("#if defined(__SIZEOF_INT128__) && !defined(FAST_NO_INT128)")
 
     # Materialize inner loop bounds into local `const int64_t` temps once before the outer loop
     inner_tmps: dict[str, tuple[str, str]] = {}
@@ -395,8 +398,6 @@ def try_emit_affine_hoisted_loop(
         else:
             conds.append(bounds_chk)
 
-    emitter._emit(f"if ({stop_tmp} > {st_tmp}) {{")
-    emitter.indent += 1
     emitter._emit(f"if (__builtin_expect({' && '.join(conds)}, 1)) {{")
     emitter.indent += 1
 
@@ -416,6 +417,10 @@ def try_emit_affine_hoisted_loop(
     emitter.indent -= 1
     emitter._emit("} else {")
     emitter.indent += 1
+    emitter._emit("#else")
+    emitter._emit("{")
+    emitter.indent += 1
+    emitter._emit("#endif")
 
     prev_in_fb = getattr(emitter, "_in_affine_fallback", False)
     emitter._in_affine_fallback = True
@@ -432,7 +437,7 @@ def try_emit_affine_hoisted_loop(
     else:
         emitter.var_range_bounds[ivar] = prev_range_entry
 
-    emitter.indent -= 1
+    emitter.indent -= 2
     emitter._emit("}")
     emitter.indent -= 1
     emitter._emit("}")

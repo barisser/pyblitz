@@ -9,6 +9,7 @@ a wrong result!
 from __future__ import annotations
 
 from array import array
+import ast
 import copy
 import math
 import os
@@ -251,16 +252,44 @@ def generate_auto_fuzz_cases(
 
     # Integer overflow trap (avoid huge positive loop counts so Tier 0 Python finishes instantly)
     if facts.int_overflow_risk:
-        small_count_params = {"count", "steps", "k", "m"}
-        single_range_bound = facts.uses_range_loops and len(facts.params) == 1
+        range_start_params: set[str] = set()
+        try:
+            tree = ast.parse(facts.source)
+            for node in ast.walk(tree):
+                if (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Name)
+                    and node.func.id == "range"
+                    and len(node.args) >= 2
+                    and isinstance(node.args[0], ast.Name)
+                    and isinstance(node.args[1], ast.BinOp)
+                    and isinstance(node.args[1].op, ast.Add)
+                ):
+                    s_name = node.args[0].id
+                    b = node.args[1]
+                    if (isinstance(b.left, ast.Name) and b.left.id == s_name) or (
+                        isinstance(b.right, ast.Name) and b.right.id == s_name
+                    ):
+                        range_start_params.add(s_name)
+        except Exception:
+            pass
+
         ov_args = []
+        used_big_start = False
+        used_neg_bigint = False
         for idx, p in enumerate(facts.params):
             pt = ptypes.get(p, "i64")
-            if pt == "i64" and single_range_bound:
-                # Negative >64-bit bigint: triggers DEOPT_OVERFLOW while range(n) runs 0 iterations!
-                ov_args.append(-(2**70))
-            elif pt == "i64" and p in small_count_params:
-                ov_args.append(5)
+            if pt == "i64" and p in range_start_params and not used_big_start:
+                # Shifts range(start, start + count) to ~2^35 while keeping trip count tiny (5)
+                ov_args.append(2**35)
+                used_big_start = True
+            elif pt == "i64" and facts.uses_range_loops:
+                if not used_big_start and not used_neg_bigint:
+                    # Negative >64-bit bigint: triggers DEOPT_OVERFLOW while range(n) runs 0 iterations!
+                    ov_args.append(-(2**70))
+                    used_neg_bigint = True
+                else:
+                    ov_args.append(5)
             elif pt == "i64" and idx == 0:
                 ov_args.append(2**35)
             else:

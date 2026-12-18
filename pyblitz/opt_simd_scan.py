@@ -35,9 +35,9 @@ from dataclasses import dataclass
 from typing import Any
 
 
-SIMD_HEADERS = """#if defined(__aarch64__)
+SIMD_HEADERS = """#if defined(__aarch64__) && !defined(FAST_PORTABLE_FALLBACK)
 #include <arm_neon.h>
-#elif defined(__AVX2__)
+#elif defined(__AVX2__) && !defined(FAST_PORTABLE_FALLBACK)
 #include <immintrin.h>
 #endif
 """
@@ -609,10 +609,11 @@ def _emit_wordcount_simd(
     delims = pat.delims
     n_d = len(delims)
 
+    headroom = f"((uint64_t)INT64_MAX - (uint64_t){w_var})"
+    max_len = headroom if step == 1 else f"({headroom} / (uint64_t){step}ULL)"
     guard = (
         f"(({s_var} == (int64_t)0LL || {s_var} == (int64_t)1LL) && "
-        f"(((unsigned __int128){len_v} * (unsigned __int128){step}ULL) <= "
-        f"(unsigned __int128)((__int128)INT64_MAX - (__int128){w_var})))"
+        f"((uint64_t){len_v} <= {max_len}))"
     )
     emitter._emit(f"if (__builtin_expect({guard}, 1)) {{")
     emitter.indent += 1
@@ -624,7 +625,7 @@ def _emit_wordcount_simd(
     emitter._emit(f"Py_ssize_t {pfx}_i = 0;")
 
     # --- ARM64 NEON path ---
-    emitter._emit("#if defined(__aarch64__)")
+    emitter._emit("#if defined(__aarch64__) && !defined(FAST_PORTABLE_FALLBACK)")
     emitter._emit(f"if ({pfx}_n >= 16) {{")
     emitter.indent += 1
     strategy = _emit_neon_delim_setup(emitter._emit, pfx, delims)
@@ -685,7 +686,7 @@ def _emit_wordcount_simd(
     emitter._emit("}")
 
     # --- x86_64 AVX2 path ---
-    emitter._emit("#elif defined(__AVX2__)")
+    emitter._emit("#elif defined(__AVX2__) && !defined(FAST_PORTABLE_FALLBACK)")
     emitter._emit(f"if ({pfx}_n >= 32) {{")
     emitter.indent += 1
     for k, d in enumerate(delims):
@@ -717,9 +718,9 @@ def _emit_wordcount_simd(
     emitter._emit("}")
 
     if step == 1:
-        emitter._emit(f"{w_var} = (int64_t)((__int128){w_var} + (__int128){pfx}_cnt);")
+        emitter._emit(f"{w_var} = (int64_t)((uint64_t){w_var} + {pfx}_cnt);")
     else:
-        emitter._emit(f"{w_var} = (int64_t)((__int128){w_var} + (__int128){pfx}_cnt * (__int128){step}LL);")
+        emitter._emit(f"{w_var} = (int64_t)((uint64_t){w_var} + {pfx}_cnt * (uint64_t){step}ULL);")
     emitter._emit(f"{s_var} = {pfx}_pws ? (int64_t){dval}LL : (int64_t){ndval}LL;")
 
     emitter.indent -= 1
@@ -778,13 +779,11 @@ def _emit_bytecount_simd(
     n_d = len(delims)
 
     if pat.is_sub:
-        headroom = f"((__int128){c_var} - (__int128)INT64_MIN)"
+        headroom = f"((uint64_t){c_var} - (uint64_t)INT64_MIN)"
     else:
-        headroom = f"((__int128)INT64_MAX - (__int128){c_var})"
-    guard = (
-        f"(((unsigned __int128){len_v} * (unsigned __int128){step}ULL) <= "
-        f"(unsigned __int128){headroom})"
-    )
+        headroom = f"((uint64_t)INT64_MAX - (uint64_t){c_var})"
+    max_len = headroom if step == 1 else f"({headroom} / (uint64_t){step}ULL)"
+    guard = f"((uint64_t){len_v} <= {max_len})"
 
     emitter._emit(f"if (__builtin_expect({guard}, 1)) {{")
     emitter.indent += 1
@@ -795,7 +794,7 @@ def _emit_bytecount_simd(
     emitter._emit(f"Py_ssize_t {pfx}_i = 0;")
 
     # --- ARM64 NEON path ---
-    emitter._emit("#if defined(__aarch64__)")
+    emitter._emit("#if defined(__aarch64__) && !defined(FAST_PORTABLE_FALLBACK)")
     emitter._emit(f"if ({pfx}_n >= 16) {{")
     emitter.indent += 1
     strategy = _emit_neon_delim_setup(emitter._emit, pfx, delims)
@@ -845,7 +844,7 @@ def _emit_bytecount_simd(
     emitter._emit("}")
 
     # --- x86_64 AVX2 path ---
-    emitter._emit("#elif defined(__AVX2__)")
+    emitter._emit("#elif defined(__AVX2__) && !defined(FAST_PORTABLE_FALLBACK)")
     emitter._emit(f"if ({pfx}_n >= 32) {{")
     emitter.indent += 1
     for k, d in enumerate(delims):
@@ -872,9 +871,9 @@ def _emit_bytecount_simd(
     if pat.is_negated:
         emitter._emit(f"{pfx}_cnt = (uint64_t){pfx}_n - {pfx}_cnt;")
 
-    delta = f"(__int128){pfx}_cnt" if step == 1 else f"((__int128){pfx}_cnt * (__int128){step}LL)"
+    delta = f"{pfx}_cnt" if step == 1 else f"({pfx}_cnt * (uint64_t){step}ULL)"
     op_ch = "-" if pat.is_sub else "+"
-    emitter._emit(f"{c_var} = (int64_t)((__int128){c_var} {op_ch} {delta});")
+    emitter._emit(f"{c_var} = (int64_t)((uint64_t){c_var} {op_ch} {delta});")
 
     emitter.indent -= 1
     emitter._emit("} else {")

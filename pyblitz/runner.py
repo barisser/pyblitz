@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import ast
 import inspect
+import sys
 import time
+import types
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
@@ -32,12 +34,21 @@ class ScriptRunResult:
 def _load_script_namespace(script_path: Path, run_main_guard: bool = False) -> dict[str, Any]:
     source = script_path.read_text(encoding="utf-8")
     code = compile(source, str(script_path), "exec")
-    ns: dict[str, Any] = {
-        "__name__": "__main__" if run_main_guard else "_pyblitz_loaded_script",
-        "__file__": str(script_path),
-    }
-    exec(code, ns)
-    return ns
+    mod_name = "__main__" if run_main_guard else "_pyblitz_loaded_script"
+    mod = types.ModuleType(mod_name)
+    mod.__file__ = str(script_path)
+    prev = sys.modules.get(mod_name)
+    if not run_main_guard:
+        sys.modules[mod_name] = mod
+    try:
+        exec(code, mod.__dict__)
+    finally:
+        if not run_main_guard:
+            if prev is None:
+                sys.modules.pop(mod_name, None)
+            else:
+                sys.modules[mod_name] = prev
+    return mod.__dict__
 
 
 def _extract_main_guard_ast(source: str) -> ast.Module | None:

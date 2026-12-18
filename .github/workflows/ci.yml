@@ -56,3 +56,86 @@ jobs:
 
       - name: Verify table generator script
         run: python3 paper/generate_tables.py --format both > /dev/null
+
+  export-c-portability:
+    name: Export-C Portability (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install clang & gcc (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y clang gcc
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pyblitz & setuptools
+        run: python -m pip install --upgrade pip setuptools && python -m pip install -e .
+
+      - name: Export & verify with GCC and Clang + UBSan + portable fallback (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for cc in gcc clang; do
+            echo "=== Testing export-c with CC=$cc ==="
+            CC=$cc python -m pyblitz export-c examples/text_scan.py -o "/tmp/_text_${cc}.c" --emit-setup
+            CC=$cc python -m pyblitz export-c examples/physics_sim.py -o "/tmp/_phys_${cc}.c" --emit-setup
+            CC=$cc python -m pyblitz export-c benchmarks/pyperf_suite.py -o "/tmp/_pyperf_${cc}.c" --emit-setup
+          done
+
+      - name: Export & build standalone C extensions via setup.py (Linux / macOS / Windows MSVC)
+        shell: bash
+        run: |
+          set -euo pipefail
+          WORK_DIR="$(python -c 'import tempfile; print(tempfile.mkdtemp(prefix="pyblitz_port_"))')"
+          VERIFY_FLAG=""
+          if [ "${RUNNER_OS:-}" = "Windows" ]; then
+            VERIFY_FLAG="--no-verify"
+          fi
+
+          mkdir -p "$WORK_DIR/text" "$WORK_DIR/phys" "$WORK_DIR/pyperf"
+          python -m pyblitz export-c examples/text_scan.py -o "$WORK_DIR/text/_text_fast.c" --emit-setup $VERIFY_FLAG
+          python -m pyblitz export-c examples/physics_sim.py -o "$WORK_DIR/phys/_phys_fast.c" --emit-setup $VERIFY_FLAG
+          python -m pyblitz export-c benchmarks/pyperf_suite.py -o "$WORK_DIR/pyperf/_pyperf_fast.c" --emit-setup $VERIFY_FLAG
+
+          (cd "$WORK_DIR/text" && python setup.py build_ext --inplace)
+          (cd "$WORK_DIR/phys" && python setup.py build_ext --inplace)
+          (cd "$WORK_DIR/pyperf" && python setup.py build_ext --inplace)
+
+          python - "$WORK_DIR" <<'PY'
+          import math, sys
+          from array import array
+          from pathlib import Path
+          from pyblitz.workloads import WeirdFloat, WeirdInt
+
+          wd = Path(sys.argv[1])
+          sys.path.insert(0, str(wd / "text"))
+          sys.path.insert(0, str(wd / "phys"))
+          sys.path.insert(0, str(wd / "pyperf"))
+
+          import _text_fast, _phys_fast, _pyperf_fast
+
+          assert _text_fast.count_ascii_words("alpha beta\tgamma\ndelta") == 4
+          assert _text_fast.count_ascii_words("héllo world") is NotImplemented
+          assert _text_fast.count_csv_delimiters(b"a,b,c\nd,e\n") == 5
+          assert abs(_phys_fast.dot_product([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]) - 32.0) < 1e-12
+          assert _phys_fast.dot_product([WeirdFloat(1.0)], [2.0]) is NotImplemented
+          assert _pyperf_fast.sum_squares_range(0, 100) == sum(i * i for i in range(100))
+          assert _pyperf_fast.sum_squares_range(1 << 35, 5) is NotImplemented
+          assert _pyperf_fast.sum_squares_range(WeirdInt(0), 5) is NotImplemented
+          assert _pyperf_fast.mandelbrot_count(16, 16, 20) > 0
+          assert _pyperf_fast.monte_carlo_pi_lcg(12345, 1000) > 0
+          assert abs(_pyperf_fast.log_sum_exp(array("d", [1.0, 2.0, 3.0])) - math.log(math.e + math.e**2 + math.e**3)) < 1e-6
+          print("ALL CROSS-PLATFORM EXPORT-C CHECKS PASSED!")
+          PY

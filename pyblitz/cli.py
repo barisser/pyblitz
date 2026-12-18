@@ -516,6 +516,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  STANDALONE C11 EXTENSION EXPORTED: {res.output_c_path}")
         print("=" * 94)
         print(f"  Module name          : {res.module_name} (zero pyblitz runtime dependency)")
+        if res.verified:
+            ubsan_s = "trapping UBSan ON" if res.ubsan_enabled else "UBSan unavailable"
+            port_s = "PASS" if res.portable_verified else "skipped/FAIL"
+            print(
+                f"  Verification         : strict C11 ({ubsan_s}) + portable MSVC/32-bit fallback ({port_s})"
+            )
+            if res.compiler_warnings:
+                print(f"  Compiler warnings    : {len(res.compiler_warnings)}")
         print(f"  Exported functions   : {len(res.exported_functions)}")
         for info in res.exported_functions:
             tiers_s = ",".join(f"T{t}" for t in info.tiers_included)

@@ -675,13 +675,17 @@ static void _{kernel_name}_trampoline(void *vctx, int tid, int nt) {{
 
     code = f"""
 static ExecStatus {kernel_name}_seq({', '.join([d for d, _ in param_decls] + ['double *_out_val'])}) {{
+#ifdef __clang__
     #pragma clang fp reassociate(on) contract(fast)
+#endif
 {chr(10).join(seq_emitter.render_lines())}
     return EXEC_OK;
 }}
 
 static ExecStatus {kernel_name}_slice({slice_params}) {{
+#ifdef __clang__
     #pragma clang fp reassociate(on) contract(fast)
+#endif
 {chr(10).join(slice_emitter.render_lines())}
     return EXEC_OK;
 }}
@@ -1224,7 +1228,9 @@ def try_emit_parallel_multi_loop_tier3_kernel(
 
             helper_sections.append(f"""
 static ExecStatus {tag}_slice({sl_sig_params}) {{
+#ifdef __clang__
     #pragma clang fp reassociate(on) contract(fast)
+#endif
 {chr(10).join(sl_em.render_lines())}
     return EXEC_OK;
 }}
@@ -1353,7 +1359,9 @@ static void _{tag}_trampoline(void *vctx, int tid, int nt) {{
 
             helper_sections.append(f"""
 static ExecStatus {tag}_slice({sl_sig_params}) {{
+#ifdef __clang__
     #pragma clang fp reassociate(on) contract(fast)
+#endif
 {chr(10).join(sl_em.render_lines())}
     return EXEC_OK;
 }}
@@ -1470,7 +1478,7 @@ static void _{tag}_trampoline(void *vctx, int tid, int nt) {{
 
     kernel_code = (
         "\n".join(helper_sections)
-        + f"\n{kernel_sig} {{\n    #pragma clang fp reassociate(on) contract(fast)\n"
+        + f"\n{kernel_sig} {{\n#ifdef __clang__\n    #pragma clang fp reassociate(on) contract(fast)\n#endif\n"
         + "\n".join(safe_lines)
         + "\n    return EXEC_OK;\n}\n"
     )
