@@ -112,11 +112,10 @@ _To refresh after an optimization: `python3 -m pyblitz check --update-baseline &
 - **Zero Python runtime dependencies** (pure stdlib!)
 
 ### 1. Install
-Install directly from GitHub via `pip`:
 ```bash
-pip install git+https://github.com/barisser/pyblitz.git
+pip install pyblitz
 ```
-*(Or once published to PyPI: `pip install pyblitz`)*
+*(Or install the latest development branch from GitHub: `pip install git+https://github.com/barisser/pyblitz.git`)*
 
 For local development from a clone:
 ```bash
