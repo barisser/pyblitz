@@ -57,3 +57,5 @@ nav:
   - API & CLI Reference: api-and-cli.md
   - Benchmarks: benchmarks.md
   - Safety & Soundness: SOUNDNESS.md
+  - Blog:
+      - Why Python Compilers Trade Speed for Safety: blog/why-python-compilers-trade-speed-for-safety.md

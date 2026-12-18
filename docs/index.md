@@ -78,3 +78,4 @@ Measured on Darwin-arm64 (Apple Silicon, 12 cores, Python 3.14.6) across the 22-
 - **[API & CLI Reference](api-and-cli.md)** — Full Python API and `pyblitz` command-line tools.
 - **[Benchmarks](benchmarks.md)** — Per-kernel timings and comparisons against PyPy, Numba, Cython, and mypyc.
 - **[Safety & Soundness](SOUNDNESS.md)** — Formal guarantees, deoptimization model, and trap coverage.
+- **[Blog: Why Python Compilers Trade Speed for Safety](blog/why-python-compilers-trade-speed-for-safety.md)** — Engineering deep dive on Cython/Numba/PyPy trade-offs, safety ring-fencing, and our shared spin-pool war story.
