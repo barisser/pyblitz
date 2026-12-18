@@ -78,7 +78,33 @@ Think of `pyblitz` as a **4-level safety net**. When you call a compiled functio
     └─► Tier 0 (CPython Fallback)   ◄─────────────┘  Original untouched Python (100% compatibility)
 ```
 
-*(Under the hood, `pyblitz` is a soundness-preserving, AI-guided multi-tier speculative AOT compiler that seals verified C extensions into SHA-256 artifacts with zero AI or compiler dependencies required at runtime.)*
+*(Under the hood, `pyblitz` compiles verified C11 extensions locally via `clang -O3` and seals them into SHA-256 artifacts with zero AI or compiler dependencies required at runtime.)*
+
+### Why Safety Ring-Fencing Wins
+
+Every other Python accelerator gets stuck in one of three traps:
+
+- **Play it safe → stay slow** *(unmodified Cython / mypyc)*: Without speculative ring-fencing, a compiler has to assume every `+` or `xs[i]` could see a 500-digit integer, a custom subclass, or a string — emitting generic CPython calls everywhere (`~1–2×` unless you rewrite with static C types).
+- **Go fast → break Python or silently corrupt results** *(Numba `@njit`)*: Rejects large parts of Python (`TypingError` on `list[dict]`, dynamic helpers, mixed types) and silently wraps 64-bit integer overflows (`10` silent wrong answers in our 45-trap suite).
+- **Replace the runtime → fight the ecosystem** *(PyPy)*: Fast on boxed single-threaded loops (`~14×`), but a separate runtime whose C-API emulation (`cpyext`) clashes with CPython wheels and stays single-threaded under the GIL.
+
+Because `pyblitz` **ring-fences** its fast paths (exact type guards, pure-before-commit execution, `isfinite()` exit barriers, and automatic fallback down to original Python), it can optimize the common path far more aggressively without risking silent bugs:
+
+- **Automatic multi-core parallelism** across your CPU cores (both on zero-copy buffers and safely on read-only plain `list[float]`).
+- **Scoped SIMD & vector math** only inside ring-fenced Tier 3 kernels — if `NaN`/`±Inf` appears, it discards the result and transparently re-runs strict IEEE-754 Tier 2.
+- **Same plain Python code for lists and zero-copy arrays:** Pass a `list[float]` for multi-core boxed streaming (~130–800×), or pass `array('d')`, `memoryview`, 1D NumPy arrays, or `PackedRecords` to the *exact same function* for zero-copy SIMD (~1,000–4,000×).
+- **Honest scope:** Ring-fencing excels on **CPU-bound loops** (math, simulations, arrays, records, text scanning). I/O, network calls, and heavy OOP/framework glue simply stay untouched in standard CPython at zero risk.
+
+### Works 100% Locally — No AI or API Keys Required
+
+By default (`provider="offline"`), `pyblitz` makes **zero network calls and uses no AI or API keys**:
+
+1. **AST Analysis:** Parses your Python function locally using Python's built-in `ast` module to detect loops, types, purity, and bounds.
+2. **Deterministic Compiler Passes:** Translates the AST directly into C11 with pattern-matched SIMD, multi-core `pthread`, and bounds-hoisting passes.
+3. **Local `clang -O3` Build & Cache:** Compiles a native `.so` extension on your machine and caches it in `.pyblitz_cache/`.
+4. **Automatic Equivalence Verification:** Fuzz-tests every compiled tier against your original Python function (including edge cases like `0`, `NaN`, bigints, and subclasses) and disables any tier that disagrees.
+
+An optional LLM backend (`--provider gemini|openai|ollama`) is available strictly opt-in (using your own `GEMINI_API_KEY`, `OPENAI_API_KEY`, or local Ollama) for experimental C99 synthesis — still protected by the exact same static vetoes and verifier.
 
 ---
 

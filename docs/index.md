@@ -8,7 +8,8 @@ Python is easy to write, but loops over numbers, lists, arrays, and text can be 
 
 - **Zero rewrites:** Keep writing ordinary Python (`list`, `dict`, `array('d')`, `memoryview`, NumPy arrays, strings, and `math`) — no Cython syntax, no Numba rewrites, and zero Python runtime dependencies.
 - **Dead-simple 1-line setup:** Drop `import pyblitz; pyblitz.auto()` at the top of your script, or put `@pyblitz.jit` on a single function.
-- **100% safe by design:** Every native path validates its inputs. If your function ever sees huge integers, `NaN`/`Inf`, mixed types, custom subclasses, or a runtime error, `pyblitz` automatically falls back to standard Python so you always get the exact same result or exception.
+- **100% safe by design (safety ring-fencing):** Every fast native path is ring-fenced with entry guards, pure-before-commit execution, and exit checks. That safety net lets `pyblitz` aggressively apply multi-core parallelism and SIMD on the common path while automatically falling back to standard Python on huge integers, `NaN`/`Inf`, mixed types, custom subclasses, or runtime errors — **zero silent bugs**.
+- **100% local & offline by default:** Powered by a deterministic Python AST-to-C11 compiler + your local `clang -O3`. **No AI, no API keys, and zero network calls** are used by default (an optional BYO-key/Ollama LLM mode exists only if you explicitly opt in).
 - **Full CPython compatibility:** Works right inside standard CPython (3.11–3.14) alongside NumPy, PyTorch, pandas, and any pip package.
 
 ---
