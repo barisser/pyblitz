@@ -17,7 +17,7 @@ import json
 import re
 from typing import Callable
 
-from . import opt_par_pylist, opt_parallel, opt_simd_math, opt_simd_scan
+from . import opt_par_pylist, opt_parallel, opt_simd_mandel, opt_simd_math, opt_simd_scan
 from .models import CompilationPlan, FunctionStaticFacts, TierSpec
 from .opt_affine_lcg import (
     affine_slice_key,
@@ -1615,6 +1615,11 @@ class _NativeExprEmitter:
                         _restore_loop_bounds()
                         return
 
+                    # Optimization 5: Bit-exact 4-pixel SIMD escape-time inner loop (Mandelbrot)
+                    if opt_simd_mandel.try_emit_simd_mandelbrot_loop(self, stmt, ivar, start_c, stop_tmp):
+                        _restore_loop_bounds()
+                        return
+
                     # Optimization 2B + 4B: Bounded power-of-2 modulo strength reduction + 8-lane skip-ahead LCG + proven counters
                     if self.checked_overflow and not self._active_bounded_mod_vars and not self._active_proven_counters:
                         bmod, pcnts = self._analyze_loop_proofs(stmt.body, ivar)
@@ -3200,10 +3205,15 @@ def _emit_tier2_gated(
             checked_overflow=True,  # Always check int64 overflow in Tier 2!
             use_unpacked_buffers=False,  # Per-element guarded access!
         )
+        emitter.allow_parallel_lcg = True
         for stmt in fn_node.body:
             emitter.emit_stmt(stmt)
+        file_scope_prefix = "\n".join(getattr(emitter, "file_scope_code", []))
+        if file_scope_prefix:
+            file_scope_prefix += "\n"
         kernel_code = (
-            f"static ExecStatus _tier2_kernel({', '.join(k_params)}) {{\n"
+            file_scope_prefix
+            + f"static ExecStatus _tier2_kernel({', '.join(k_params)}) {{\n"
             + "\n".join(_patch_deopt_frees(emitter))
             + "\n    return EXEC_OK;\n}\n"
         )
