@@ -36,6 +36,10 @@ def checked_int_ops(a, b):
     return (a + b) + (a - b) + (a * b)
 
 
+def bitwise_crc_step(x, y):
+    return ((x & 255) << 8) ^ (y >> 1) | (x & 15)
+
+
 def count_ascii_words(text):
     words = 0
     in_word = 0
@@ -99,7 +103,14 @@ class TestCExporter(unittest.TestCase):
         exported_names = {f.name for f in res.exported_functions}
         self.assertEqual(
             exported_names,
-            {"dot_product", "sum_squares_range", "checked_int_ops", "count_ascii_words", "scale_in_place"},
+            {
+                "dot_product",
+                "sum_squares_range",
+                "checked_int_ops",
+                "bitwise_crc_step",
+                "count_ascii_words",
+                "scale_in_place",
+            },
         )
         self.assertIn("dynamic_eval", res.skipped_functions)
         for info in res.exported_functions:
@@ -189,6 +200,8 @@ class TestCExporter(unittest.TestCase):
         self.assertIs(ext.checked_int_ops(-1, i64_min), NotImplemented)    # -1 * INT64_MIN overflows
         self.assertIs(ext.checked_int_ops(1 << 32, 1 << 32), NotImplemented)
         self.assertIs(ext.checked_int_ops(-(1 << 32), -(1 << 32)), NotImplemented)
+        self.assertEqual(ext.bitwise_crc_step(0xABCD, 42), ((0xABCD & 255) << 8) ^ (42 >> 1) | (0xABCD & 15))
+        self.assertEqual(ext.bitwise_crc_step(-5, -7), ((-5 & 255) << 8) ^ (-7 >> 1) | (-5 & 15))
         self.assertEqual(ext.sum_squares_range(0, 50), sum(i * i for i in range(50)))
         self.assertIs(ext.sum_squares_range(1 << 35, 5), NotImplemented)
         self.assertEqual(ext.count_ascii_words("one two\tthree\nfour"), 4)

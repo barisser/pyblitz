@@ -913,6 +913,33 @@ class _NativeExprEmitter:
                     self._emit(f"if (__builtin_expect({rb} == 0, 0)) return DEOPT_NUMERIC;")
                     self._emit(f"if (__builtin_expect({la} == INT64_MIN && {rb} == -1, 0)) {{ {tmp} = 0; }} else {{ {tmp} = {la} % {rb}; if ({tmp} != 0 && (({tmp} < 0) != ({rb} < 0))) {tmp} += {rb}; }}")
                     return tmp, "i64"
+                if isinstance(node.op, ast.BitAnd):
+                    return f"((int64_t)((uint64_t)(int64_t)({lval}) & (uint64_t)(int64_t)({rval})))", "i64"
+                if isinstance(node.op, ast.BitOr):
+                    return f"((int64_t)((uint64_t)(int64_t)({lval}) | (uint64_t)(int64_t)({rval})))", "i64"
+                if isinstance(node.op, ast.BitXor):
+                    return f"((int64_t)((uint64_t)(int64_t)({lval}) ^ (uint64_t)(int64_t)({rval})))", "i64"
+                if isinstance(node.op, ast.LShift):
+                    la = self._next_tmp("lsa")
+                    rb = self._next_tmp("lsb")
+                    self._emit(f"int64_t {la} = (int64_t)({lval}); int64_t {rb} = (int64_t)({rval});")
+                    self._emit(f"if (__builtin_expect({rb} < 0, 0)) return DEOPT_NUMERIC;")
+                    self._emit(f"if ({la} == 0) {{ {tmp} = 0; }}")
+                    self._emit(
+                        f"else if (__builtin_expect({la} < 0 || {rb} >= 63 || ((uint64_t){la} > ((uint64_t)INT64_MAX >> (unsigned){rb})), 0)) return DEOPT_OVERFLOW;"
+                    )
+                    self._emit(f"else {{ {tmp} = (int64_t)((uint64_t){la} << (unsigned){rb}); }}")
+                    return tmp, "i64"
+                if isinstance(node.op, ast.RShift):
+                    la = self._next_tmp("rsa")
+                    rb = self._next_tmp("rsb")
+                    self._emit(f"int64_t {la} = (int64_t)({lval}); int64_t {rb} = (int64_t)({rval});")
+                    self._emit(f"if (__builtin_expect({rb} < 0, 0)) return DEOPT_NUMERIC;")
+                    self._emit(f"if ({rb} >= 63) {{ {tmp} = ({la} < 0) ? -1 : 0; }}")
+                    self._emit(
+                        f"else {{ {tmp} = ({la} >= 0) ? (int64_t)((uint64_t){la} >> (unsigned){rb}) : ~((int64_t)((uint64_t)(~{la}) >> (unsigned){rb})); }}"
+                    )
+                    return tmp, "i64"
             else:
                 if isinstance(node.op, ast.Add):
                     return f"((int64_t)({lval}) + (int64_t)({rval}))", "i64"
@@ -942,6 +969,30 @@ class _NativeExprEmitter:
                     self._emit(f"int64_t {rem} = {la} % {rb};")
                     self._emit(f"if ({rem} != 0 && (({rem} < 0) != ({rb} < 0))) {rem} += {rb};")
                     return rem, "i64"
+                if isinstance(node.op, ast.BitAnd):
+                    return f"((int64_t)((uint64_t)(int64_t)({lval}) & (uint64_t)(int64_t)({rval})))", "i64"
+                if isinstance(node.op, ast.BitOr):
+                    return f"((int64_t)((uint64_t)(int64_t)({lval}) | (uint64_t)(int64_t)({rval})))", "i64"
+                if isinstance(node.op, ast.BitXor):
+                    return f"((int64_t)((uint64_t)(int64_t)({lval}) ^ (uint64_t)(int64_t)({rval})))", "i64"
+                if isinstance(node.op, ast.LShift):
+                    la = self._next_tmp("lsa")
+                    rb = self._next_tmp("lsb")
+                    tmp = self._next_tmp("lsv")
+                    self._emit(f"int64_t {la} = (int64_t)({lval}); int64_t {rb} = (int64_t)({rval});")
+                    self._emit(f"if (__builtin_expect({rb} < 0, 0)) return DEOPT_NUMERIC;")
+                    self._emit(f"int64_t {tmp} = ({rb} < 63 && {la} >= 0) ? (int64_t)((uint64_t){la} << (unsigned){rb}) : 0;")
+                    return tmp, "i64"
+                if isinstance(node.op, ast.RShift):
+                    la = self._next_tmp("rsa")
+                    rb = self._next_tmp("rsb")
+                    tmp = self._next_tmp("rsv")
+                    self._emit(f"int64_t {la} = (int64_t)({lval}); int64_t {rb} = (int64_t)({rval});")
+                    self._emit(f"if (__builtin_expect({rb} < 0, 0)) return DEOPT_NUMERIC;")
+                    self._emit(
+                        f"int64_t {tmp} = ({rb} >= 63) ? (({la} < 0) ? -1 : 0) : (({la} >= 0) ? (int64_t)((uint64_t){la} >> (unsigned){rb}) : ~((int64_t)((uint64_t)(~{la}) >> (unsigned){rb})));"
+                    )
+                    return tmp, "i64"
             raise ValueError(f"Unsupported int BinOp: {ast.dump(node.op)}")
 
         if isinstance(node, ast.BoolOp):
@@ -2021,6 +2072,11 @@ class _Tier1ConservativeEmitter:
                 ast.Div: "PyNumber_TrueDivide",
                 ast.FloorDiv: "PyNumber_FloorDivide",
                 ast.Mod: "PyNumber_Remainder",
+                ast.BitAnd: "PyNumber_And",
+                ast.BitOr: "PyNumber_Or",
+                ast.BitXor: "PyNumber_Xor",
+                ast.LShift: "PyNumber_Lshift",
+                ast.RShift: "PyNumber_Rshift",
             }
             if isinstance(node.op, ast.Pow):
                 self._emit(f"PyObject *{out} = PyNumber_Power({lv}, {rv}, Py_None);")

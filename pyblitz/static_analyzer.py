@@ -269,14 +269,34 @@ class _FunctionAnalyzer(ast.NodeVisitor):
     def visit_BinOp(self, node: ast.BinOp) -> None:
         if isinstance(node.op, ast.Div):
             self.float_ops_count += 1
-        elif isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Pow, ast.FloorDiv, ast.Mod)):
+        elif isinstance(
+            node.op,
+            (
+                ast.Add,
+                ast.Sub,
+                ast.Mult,
+                ast.Pow,
+                ast.FloorDiv,
+                ast.Mod,
+                ast.BitAnd,
+                ast.BitOr,
+                ast.BitXor,
+                ast.LShift,
+                ast.RShift,
+            ),
+        ):
             self._classify_arith_operand(node.left)
             self._classify_arith_operand(node.right)
-            if isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Pow)):
+            if isinstance(
+                node.op,
+                (ast.Add, ast.Sub, ast.Mult, ast.Pow, ast.BitAnd, ast.BitOr, ast.BitXor, ast.LShift, ast.RShift),
+            ):
                 self.int_ops_count += 1
+            if isinstance(node.op, ast.LShift):
+                self.has_i64_mul_or_pow = True
 
-        # Propagate integer clues for integer modulo / floor division with int constants
-        if isinstance(node.op, (ast.Mod, ast.FloorDiv)):
+        # Propagate integer clues for integer modulo / floor division / bitwise ops with int constants
+        if isinstance(node.op, (ast.Mod, ast.FloorDiv, ast.BitAnd, ast.BitOr, ast.BitXor, ast.LShift, ast.RShift)):
             if isinstance(node.right, ast.Constant) and isinstance(node.right.value, int) and not isinstance(node.right.value, bool):
                 for sub in ast.walk(node.left):
                     if isinstance(sub, ast.Name):
