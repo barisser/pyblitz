@@ -2,6 +2,8 @@
 
 **Make plain Python functions 100×–1,000× faster with one line of code — no C rewrites, no new syntax, and zero silent bugs.**
 
+![pyblitz live speedup demo](assets/demo.gif)
+
 ## What is `pyblitz`?
 
 Python is easy to write, but loops over numbers, lists, arrays, and text can be slow. **`pyblitz`** automatically compiles your normal Python functions behind the scenes into fast, multi-core native C code (using `clang`) and caches the compiled result on disk.

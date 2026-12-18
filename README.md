@@ -2,7 +2,9 @@
 
 **Make plain Python functions 100×–1,000× faster with one line of code — no C rewrites, no new syntax, and zero silent bugs.**
 
-**[Read the Documentation](https://barisser.github.io/pyblitz/)** · **[PyPI](https://pypi.org/project/pyblitz/)** · **[GitHub](https://github.com/barisser/pyblitz)**
+**[Read the Documentation](https://barisser.github.io/pyblitz/)** · **[Blog Post](https://barisser.github.io/pyblitz/blog/why-python-compilers-trade-speed-for-safety/)** · **[PyPI](https://pypi.org/project/pyblitz/)** · **[GitHub](https://github.com/barisser/pyblitz)**
+
+![pyblitz live speedup demo](https://raw.githubusercontent.com/barisser/pyblitz/master/docs/assets/demo.gif)
 
 ## What is `pyblitz`?
 
