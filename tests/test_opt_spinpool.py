@@ -404,6 +404,42 @@ class TestOptSpinPool(unittest.TestCase):
         self.assertGreaterEqual(cf_nb.stats()["parallel_hits"], n_threads * iters)
         self.assertGreaterEqual(cf_dot.stats()["parallel_hits"], n_threads * iters)
 
+    def test_process_wide_shared_spin_pool_capsule_and_contention_recovery(self) -> None:
+        """Multiple compiled parallel modules share one PyCapsule pool and recover after MT contention."""
+        import sys
+        import time
+
+        cf_nb = self.compiler.compile_function(nbody_energy, helper_functions={"inv_dist": inv_dist})
+        cf_mb = self.compiler.compile_function(mandelbrot_count)
+        self.assertIn("_blitzpy_shared_spin_pool_v1", cf_nb.c_source or "")
+        self.assertIn("_blitzpy_shared_spin_pool_v1", cf_mb.c_source or "")
+        self.assertTrue(hasattr(sys, "_blitzpy_shared_spin_pool_v1"))
+
+        # Verify both modules execute cleanly on the shared pool
+        self.assertEqual(cf_mb(80, 60, 50), mandelbrot_count(80, 60, 50))
+        rng = random.Random(99)
+        xs = array("d", (rng.uniform(-5.0, 5.0) for _ in range(200)))
+        ys = array("d", (rng.uniform(-5.0, 5.0) for _ in range(200)))
+        zs = array("d", (rng.uniform(-5.0, 5.0) for _ in range(200)))
+        ms = array("d", (rng.uniform(0.5, 2.0) for _ in range(200)))
+        self.assertAlmostEqual(cf_nb(xs, ys, zs, ms), nbody_energy(xs, ys, zs, ms), places=6)
+
+        # Trigger contention via 4 threads, then wait >1ms and confirm single-threaded parallel resumes
+        a = array("d", (rng.uniform(-1.0, 1.0) for _ in range(50_000)))
+        b = array("d", (rng.uniform(-1.0, 1.0) for _ in range(50_000)))
+        cf_dot = self.compiler.compile_function(dot_product)
+        expected_dot = dot_product(a, b)
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            outs = list(ex.map(lambda _: [cf_dot(a, b) for _ in range(8)], range(4)))
+        for batch in outs:
+            for val in batch:
+                self.assertAlmostEqual(val, expected_dot, places=4)
+
+        time.sleep(0.005)
+        cf_dot.reset_stats()
+        self.assertAlmostEqual(cf_dot(a, b), expected_dot, places=4)
+        self.assertGreaterEqual(cf_dot.stats()["parallel_hits"], 1)
+
     def test_spin_pool_runtime_c11_werror_portable(self) -> None:
         """Verify emitted spin-pool C11 compiles cleanly with -Wall -Wextra -Werror."""
         src = (

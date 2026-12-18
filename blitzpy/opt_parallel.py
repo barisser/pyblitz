@@ -120,6 +120,7 @@ static void _blitzpy_online_lse_par_trampoline(void *vctx, int tid, int nt) {
     )
     return f"""#include <unistd.h>
 #include <sched.h>
+#include <time.h>
 
 #if defined(__aarch64__) || defined(__arm64__)
 #define BLITZPY_WORKER_FAST_SPIN  24000
@@ -186,32 +187,39 @@ static _Alignas(64) _Atomic int _par_remaining = 0;
 static _Atomic int _par_sleeping = 0;
 static _Atomic int _par_main_sleeping = 0;
 static _Atomic int _par_active_nt = 1;
+static _Alignas(64) _Atomic uint64_t _par_quiet_until_us = 0;
 static _blitzpy_work_fn _par_fn = NULL;
 static void *_par_ctx = NULL;
+
+static inline uint64_t _blitzpy_now_us(void) {{
+    struct timespec ts;
+    timespec_get(&ts, TIME_UTC);
+    return (uint64_t)ts.tv_sec * 1000000ULL + (uint64_t)(ts.tv_nsec / 1000L);
+}}
 
 static void *_blitzpy_worker_loop(void *arg) {{
     int tid = (int)(intptr_t)arg;
     uint64_t my_gen = 0;
     for (;;) {{
-        /* Phase 1a: short wait-free spin (zero syscalls for back-to-back dispatches) */
+        /* Phase 1a: short wait-free spin (skip immediately if multi-threaded callers are contending) */
         uint64_t g = atomic_load_explicit(&_par_gen, memory_order_acquire);
-        if (g == my_gen) {{
+        if (g == my_gen && atomic_load_explicit(&_par_quiet_until_us, memory_order_relaxed) == 0) {{
             for (int spin = 0; spin < BLITZPY_WORKER_FAST_SPIN; spin++) {{
                 _blitzpy_cpu_pause();
                 g = atomic_load_explicit(&_par_gen, memory_order_acquire);
-                if (g != my_gen) break;
+                if (g != my_gen || atomic_load_explicit(&_par_quiet_until_us, memory_order_relaxed) != 0) break;
             }}
         }}
         /* Phase 1b: cooperative yield spin (stays warm without starving sibling threads) */
-        if (g == my_gen) {{
+        if (g == my_gen && atomic_load_explicit(&_par_quiet_until_us, memory_order_relaxed) == 0) {{
             for (int y = 0; y < BLITZPY_WORKER_YIELD_SPIN; y++) {{
                 sched_yield();
                 for (int s = 0; s < 64; s++) {{
                     _blitzpy_cpu_pause();
                     g = atomic_load_explicit(&_par_gen, memory_order_acquire);
-                    if (g != my_gen) break;
+                    if (g != my_gen || atomic_load_explicit(&_par_quiet_until_us, memory_order_relaxed) != 0) break;
                 }}
-                if (g != my_gen) break;
+                if (g != my_gen || atomic_load_explicit(&_par_quiet_until_us, memory_order_relaxed) != 0) break;
             }}
         }}
         /* Phase 2: Dekker-safe park on condition variable */
@@ -245,14 +253,22 @@ static void *_blitzpy_worker_loop(void *arg) {{
     return NULL;
 }}
 
-/* Returns effective thread count (>= 1) if executed, or 0 if pool is busy (trylock). */
-static int _blitzpy_pool_run(_blitzpy_work_fn fn, void *ctx, int nt) {{
+/* Returns effective thread count (>= 1) if executed, or 0 if pool is busy/contended. */
+static int _blitzpy_local_pool_run(_blitzpy_work_fn fn, void *ctx, int nt) {{
     if (nt <= 1) {{
         fn(ctx, 0, 1);
         return 1;
     }}
     if (nt > BLITZPY_MAX_THREADS) nt = BLITZPY_MAX_THREADS;
+    uint64_t quiet_until = atomic_load_explicit(&_par_quiet_until_us, memory_order_relaxed);
+    if (__builtin_expect(quiet_until != 0, 0)) {{
+        if (_blitzpy_now_us() < quiet_until) {{
+            return 0;
+        }}
+        atomic_store_explicit(&_par_quiet_until_us, 0, memory_order_relaxed);
+    }}
     if (pthread_mutex_trylock(&_par_dispatch_mu) != 0) {{
+        atomic_store_explicit(&_par_quiet_until_us, _blitzpy_now_us() + 500ULL, memory_order_relaxed);
         return 0;
     }}
     if (!atomic_load_explicit(&_par_inited, memory_order_acquire)) {{
@@ -316,6 +332,17 @@ static int _blitzpy_pool_run(_blitzpy_work_fn fn, void *ctx, int nt) {{
     }}
     pthread_mutex_unlock(&_par_dispatch_mu);
     return eff_nt;
+}}
+
+typedef int (*_blitzpy_pool_run_fn)(_blitzpy_work_fn fn, void *ctx, int nt);
+static _Atomic uintptr_t _blitzpy_shared_pool_run_ptr = 0;
+
+static inline int _blitzpy_pool_run(_blitzpy_work_fn fn, void *ctx, int nt) {{
+    uintptr_t p_raw = atomic_load_explicit(&_blitzpy_shared_pool_run_ptr, memory_order_acquire);
+    if (__builtin_expect(p_raw != 0, 1)) {{
+        return ((_blitzpy_pool_run_fn)p_raw)(fn, ctx, nt);
+    }}
+    return _blitzpy_local_pool_run(fn, ctx, nt);
 }}
 {simd_math_trampolines}"""
 

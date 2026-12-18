@@ -4355,6 +4355,41 @@ PyMODINIT_FUNC PyInit_""" + module_name + """(void) {
     sections.append('    _ATTR_SOA_COLS = PyUnicode_InternFromString("_blitzpy_soa_columns");')
     for k in dict_keys:
         sections.append(f'    _KEY_{k} = PyUnicode_InternFromString("{k}");')
+    if needs_spin_pool:
+        sections.append("""    {
+        PyObject *_sys_mod = PyImport_ImportModule("sys");
+        if (_sys_mod) {
+            PyObject *_cap = PyObject_GetAttrString(_sys_mod, "_blitzpy_shared_spin_pool_v1");
+            if (_cap && PyCapsule_IsValid(_cap, "blitzpy.spin_pool.v1")) {
+                uintptr_t _p = (uintptr_t)PyCapsule_GetPointer(_cap, "blitzpy.spin_pool.v1");
+                if (_p != 0) {
+                    atomic_store_explicit(&_blitzpy_shared_pool_run_ptr, _p, memory_order_release);
+                }
+                Py_DECREF(_cap);
+            } else {
+                Py_XDECREF(_cap);
+                PyErr_Clear();
+                PyObject *_new_cap = PyCapsule_New(
+                    (void *)(uintptr_t)_blitzpy_local_pool_run, "blitzpy.spin_pool.v1", NULL
+                );
+                if (_new_cap) {
+                    if (PyObject_SetAttrString(_sys_mod, "_blitzpy_shared_spin_pool_v1", _new_cap) == 0) {
+                        atomic_store_explicit(
+                            &_blitzpy_shared_pool_run_ptr, (uintptr_t)_blitzpy_local_pool_run, memory_order_release
+                        );
+                    } else {
+                        PyErr_Clear();
+                    }
+                    Py_DECREF(_new_cap);
+                } else {
+                    PyErr_Clear();
+                }
+            }
+            Py_DECREF(_sys_mod);
+        } else {
+            PyErr_Clear();
+        }
+    }""")
     sections.append("""    return PyModule_Create(&module_def);
 }
 """)
