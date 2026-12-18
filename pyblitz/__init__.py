@@ -11,6 +11,7 @@ from typing import Any, Iterable
 
 from ._version import __version__
 from .artifact_builder import build_aot_artifact
+from .c_exporter import CExportResult, export_c_module
 from .compiler import SpeculativeCompiler
 from .decorator import spec_compile
 from .models import (
@@ -25,6 +26,7 @@ from .packed import PackedRecords
 from .runner import run_python_script
 
 jit = spec_compile
+export_c = export_c_module
 
 _AUTO_IMPL_LOCK = threading.Lock()
 
@@ -139,6 +141,7 @@ auto = _AutoEntrypoint()
 
 __all__ = [
     "__version__",
+    "CExportResult",
     "CompilationPlan",
     "CompiledFunction",
     "FunctionStaticFacts",
@@ -152,6 +155,8 @@ __all__ = [
     "build_aot_artifact",
     "disable",
     "enable",
+    "export_c",
+    "export_c_module",
     "jit",
     "reset_stats",
     "run_python_script",

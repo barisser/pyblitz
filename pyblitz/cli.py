@@ -16,6 +16,7 @@ from typing import Any
 
 from ._version import __version__
 from .artifact_builder import build_aot_artifact
+from .c_exporter import export_c_module
 from .c_ref_bench import load_handwritten_c_ref
 from .compiler import SpeculativeCompiler
 from .models import CompiledFunction
@@ -389,6 +390,42 @@ def main(argv: list[str] | None = None) -> int:
         help="Omit local build-machine pythonpath_hints from manifest.json for relocatable deployments",
     )
 
+    # pyblitz export-c <script.py> -o <_fast.c>
+    p_exp = sub.add_parser(
+        "export-c",
+        help="Export verified standalone C11 CPython extension (.c) with zero pyblitz runtime dependency",
+    )
+    p_exp.add_argument("script", help="Path to source .py file")
+    p_exp.add_argument("-o", "--out", required=True, help="Output .c file path (e.g. _fast.c)")
+    p_exp.add_argument("--module", default=None, help="C extension module name (default: stem of --out)")
+    p_exp.add_argument(
+        "--functions",
+        default=None,
+        help="Comma-separated list of function names to export (default: all eligible functions)",
+    )
+    p_exp.add_argument(
+        "--parallel",
+        action="store_true",
+        help="Include multi-core pthread worker pool (default: clean single-threaded SIMD C)",
+    )
+    p_exp.add_argument(
+        "--no-verify",
+        action="store_true",
+        help="Skip compiling and auto-fuzzing the exported .c file",
+    )
+    p_exp.add_argument(
+        "--emit-wrapper",
+        action="store_true",
+        help="Also write a <module>_wrapper.py fallback template next to the .c file",
+    )
+    p_exp.add_argument(
+        "--emit-setup",
+        action="store_true",
+        help="Also write a minimal setuptools setup.py next to the .c file",
+    )
+    p_exp.add_argument("--provider", choices=["offline", "gemini", "openai", "ollama"], default="offline")
+    p_exp.add_argument("--model", default=None)
+
     # pyblitz run <script.py>
     p_run = sub.add_parser("run", help="Compile (cached) and execute a Python script with live telemetry")
     p_run.add_argument("script", help="Path to source .py file")
@@ -460,6 +497,42 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  Run usage                 : python3 {res.entrypoint_path}")
         print("=" * 94)
         return 0 if res.all_verified else 1
+
+    if args.command == "export-c":
+        fn_list = [x.strip() for x in args.functions.split(",") if x.strip()] if args.functions else None
+        res = export_c_module(
+            source_path=args.script,
+            output_c_path=args.out,
+            module_name=args.module,
+            functions=fn_list,
+            include_parallel=args.parallel,
+            verify=not args.no_verify,
+            emit_wrapper=args.emit_wrapper,
+            emit_setup=args.emit_setup,
+            provider=args.provider,
+            model=args.model,
+        )
+        print("=" * 94)
+        print(f"  STANDALONE C11 EXTENSION EXPORTED: {res.output_c_path}")
+        print("=" * 94)
+        print(f"  Module name          : {res.module_name} (zero pyblitz runtime dependency)")
+        print(f"  Exported functions   : {len(res.exported_functions)}")
+        for info in res.exported_functions:
+            tiers_s = ",".join(f"T{t}" for t in info.tiers_included)
+            ver_s = (
+                f"{info.fuzz_passed}/{info.fuzz_total} PASS"
+                if res.verified and info.verified
+                else (f"FAIL ({info.failure_detail})" if res.verified else "skipped")
+            )
+            print(f"    - {info.name:<28} [{tiers_s:<6}]  verify: {ver_s}")
+        if res.skipped_functions:
+            print(f"  Skipped functions    : {', '.join(sorted(res.skipped_functions))}")
+        if res.wrapper_path:
+            print(f"  Wrapper template     : {res.wrapper_path}")
+        if res.setup_path:
+            print(f"  Setup script         : {res.setup_path}")
+        print("=" * 94)
+        return 0 if res.all_passed else 1
 
     if args.command == "run":
         return run_script_cli(

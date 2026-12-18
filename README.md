@@ -266,6 +266,15 @@ pyblitz build examples/physics_sim.py -o dist/physics_sim_app --canary 100
 python3 dist/physics_sim_app/run_artifact.py
 ```
 
+#### Export Standalone C11 Code (Zero `pyblitz` Dependency!)
+Want to use `pyblitz` locally to design, optimize, and auto-fuzz C extensions for an existing repository **without adding `pyblitz` as a dependency**? Export a clean, single-file `<Python.h>` C extension directly:
+
+```bash
+pyblitz export-c examples/text_scan.py -o _text_fast.c --emit-wrapper --emit-setup
+```
+
+The emitted `_text_fast.c` contains zero `pyblitz` symbols or runtime dependencies, preserves all `CheckExact`/overflow/`isfinite()` safety guards, compiles with standard `clang`/`gcc`/`setuptools`, and returns `NotImplemented` on unsupported edge cases so a 3-line pure-Python wrapper can fall back seamlessly. Pass `--parallel` to include multi-core threads, or `--functions fn1,fn2` to export a subset.
+
 ---
 
 ### 4. Unlock Maximum C/SIMD Speed with Zero-Copy Layouts
