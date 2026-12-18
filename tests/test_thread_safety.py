@@ -1,4 +1,4 @@
-"""Multi-thread & multi-process concurrency and hardening stress tests for blitzpy."""
+"""Multi-thread & multi-process concurrency and hardening stress tests for pyblitz."""
 
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ import tempfile
 import threading
 import unittest
 
-from blitzpy import SpeculativeCompiler, spec_compile
-from blitzpy.workloads import (
+from pyblitz import SpeculativeCompiler, spec_compile
+from pyblitz.workloads import (
     WeirdFloat,
     WeirdInt,
     dot_product,
@@ -238,7 +238,7 @@ class TestThreadSafetyHardening(unittest.TestCase):
             self.assertAlmostEqual(val, 32.0, places=10)
 
         # Zero orphan temp .c/.so files left behind
-        orphans = [p.name for p in t_cache.iterdir() if p.name.startswith("._blitzpy_") and not p.name.endswith(".lock")]
+        orphans = [p.name for p in t_cache.iterdir() if p.name.startswith("._pyblitz_") and not p.name.endswith(".lock")]
         self.assertEqual(orphans, [])
 
         # Part 2: 4 separate OS subprocesses racing on a fresh shared cache dir
@@ -246,8 +246,8 @@ class TestThreadSafetyHardening(unittest.TestCase):
         root = Path(__file__).resolve().parent.parent
         code = (
             "from pathlib import Path; "
-            "from blitzpy import SpeculativeCompiler; "
-            "from blitzpy.workloads import particle_pairwise_repulsion; "
+            "from pyblitz import SpeculativeCompiler; "
+            "from pyblitz.workloads import particle_pairwise_repulsion; "
             f"comp = SpeculativeCompiler(cache_dir=Path({str(p_cache)!r})); "
             "cf = comp.compile_function(particle_pairwise_repulsion); "
             "pts = [{'x': 0.0, 'y': 0.0, 'mass': 1.0}, {'x': 1.0, 'y': 2.0, 'mass': 2.0}]; "
@@ -269,7 +269,7 @@ class TestThreadSafetyHardening(unittest.TestCase):
             self.assertEqual(pr.returncode, 0, f"Subprocess failed: {err}")
             outputs.append(out.strip())
         self.assertEqual(len(set(outputs)), 1)
-        orphans_p = [p.name for p in p_cache.iterdir() if p.name.startswith("._blitzpy_") and not p.name.endswith(".lock")]
+        orphans_p = [p.name for p in p_cache.iterdir() if p.name.startswith("._pyblitz_") and not p.name.endswith(".lock")]
         self.assertEqual(orphans_p, [])
 
     def test_lazy_spec_compile_thread_safe_init(self) -> None:

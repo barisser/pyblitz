@@ -1,4 +1,4 @@
-"""blitzpy CLI: build (AOT artifact / drop-in module), run, bench, and inspect."""
+"""pyblitz CLI: build (AOT artifact / drop-in module), run, bench, and inspect."""
 
 from __future__ import annotations
 
@@ -49,13 +49,13 @@ def _fmt_speedup(base: float, val: float | None) -> str:
 
 def _default_cache_dir() -> Path:
     """Resolve a writable cache directory without writing into installed site-packages."""
-    env_dir = os.environ.get("BLITZPY_CACHE_DIR")
+    env_dir = os.environ.get("PYBLITZ_CACHE_DIR")
     if env_dir:
         return Path(env_dir).expanduser()
-    cwd_cache = Path.cwd() / ".blitzpy_cache"
+    cwd_cache = Path.cwd() / ".pyblitz_cache"
     if os.access(Path.cwd(), os.W_OK):
         return cwd_cache
-    return Path(tempfile.gettempdir()) / "blitzpy_cache"
+    return Path(tempfile.gettempdir()) / "pyblitz_cache"
 
 
 def run_bench(
@@ -78,7 +78,7 @@ def run_bench(
     compiled_map: dict[str, CompiledFunction] = {}
 
     print("=" * 98)
-    print(f"  BLITZPY MULTI-TIER SPECULATIVE COMPILER BENCHMARK  (provider={provider})")
+    print(f"  PYBLITZ MULTI-TIER SPECULATIVE COMPILER BENCHMARK  (provider={provider})")
     print("=" * 98)
 
     print("\n[1] STATIC ANALYSIS, AI GATE POLICY & VERIFICATION")
@@ -249,7 +249,7 @@ def run_script_cli(
         rebuild=rebuild,
     )
     print("=" * 98)
-    print(f"  BLITZPY WHOLE-SCRIPT RUN: {Path(res.script_path).name} (provider={provider})")
+    print(f"  PYBLITZ WHOLE-SCRIPT RUN: {Path(res.script_path).name} (provider={provider})")
     print("=" * 98)
     print(f"{'Function':<28} {'Policy':<23} {'T3':>6} {'T2':>6} {'T1':>6} {'T0':>6} {'Build':>8}")
     print("-" * 98)
@@ -266,11 +266,11 @@ def run_script_cli(
     if res.cpython_wall_ms is not None and res.native_wall_ms > 0:
         speedup = res.cpython_wall_ms / res.native_wall_ms
         print(
-            f"  Wall-clock: CPython={res.cpython_wall_ms:.2f}ms  vs  blitzpy={res.native_wall_ms:.2f}ms  "
+            f"  Wall-clock: CPython={res.cpython_wall_ms:.2f}ms  vs  pyblitz={res.native_wall_ms:.2f}ms  "
             f"({speedup:.1f}x faster!)"
         )
     else:
-        print(f"  Wall-clock (blitzpy): {res.native_wall_ms:.2f}ms")
+        print(f"  Wall-clock (pyblitz): {res.native_wall_ms:.2f}ms")
     print("=" * 98)
     return 0
 
@@ -286,7 +286,7 @@ def inspect_artifact_cli(artifact_dir: str) -> int:
     v = json.loads(verif_p.read_text(encoding="utf-8")) if verif_p.exists() else {}
 
     print("=" * 96)
-    print(f"  BLITZPY ARTIFACT MANIFEST: {p}")
+    print(f"  PYBLITZ ARTIFACT MANIFEST: {p}")
     print("=" * 96)
     print(f"  Kind         : {m.get('artifact_kind')}  (module={m.get('module_name')}, script={m.get('script_name')})")
     print(f"  Platform     : {m.get('platform')} | Python {m.get('python_version')} | {m.get('clang_version')}")
@@ -348,18 +348,18 @@ def install_hooks_cli() -> int:
         return 1
 
     print("=" * 80)
-    print("  BLITZPY GIT HOOKS INSTALLED")
+    print("  PYBLITZ GIT HOOKS INSTALLED")
     print("=" * 80)
     print("  core.hooksPath : .githooks")
     print(f"  pre-commit     : {hook_path} (executable)")
-    print("  Tip            : Set BLITZPY_FULL_PRECOMMIT=1 for full suite, or git commit --no-verify to bypass.")
+    print("  Tip            : Set PYBLITZ_FULL_PRECOMMIT=1 for full suite, or git commit --no-verify to bypass.")
     print("=" * 80)
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="blitzpy",
+        prog="pyblitz",
         description="AI-guided multi-tier speculative AOT compiler for Python",
     )
     parser.add_argument(
@@ -370,7 +370,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    # blitzpy build <script.py> -o <out_dir> [--as-module] [--canary N]
+    # pyblitz build <script.py> -o <out_dir> [--as-module] [--canary N]
     p_build = sub.add_parser("build", help="Compile a Python file into a verified SHA-256-sealed AOT artifact or drop-in module")
     p_build.add_argument("script", help="Path to source .py file")
     p_build.add_argument("-o", "--out", required=True, help="Output directory")
@@ -389,7 +389,7 @@ def main(argv: list[str] | None = None) -> int:
         help="Omit local build-machine pythonpath_hints from manifest.json for relocatable deployments",
     )
 
-    # blitzpy run <script.py>
+    # pyblitz run <script.py>
     p_run = sub.add_parser("run", help="Compile (cached) and execute a Python script with live telemetry")
     p_run.add_argument("script", help="Path to source .py file")
     p_run.add_argument("--provider", choices=["offline", "gemini", "openai", "ollama"], default="offline")
@@ -397,7 +397,7 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--no-compare", action="store_true", help="Skip baseline CPython comparison run")
     p_run.add_argument("--rebuild", action="store_true", help="Ignore .so cache and recompile")
 
-    # blitzpy bench
+    # pyblitz bench
     p_bench = sub.add_parser("bench", help="Run full verification, adversarial trap, and Hand-C parity benchmark suite")
     p_bench.add_argument("--provider", choices=["offline", "gemini", "openai", "ollama"], default="offline")
     p_bench.add_argument("--model", default=None)
@@ -405,11 +405,11 @@ def main(argv: list[str] | None = None) -> int:
     p_bench.add_argument("--rebuild", action="store_true")
     p_bench.add_argument("--show-c", default=None, help="Print generated C source for a named function")
 
-    # blitzpy inspect <artifact_dir>
-    p_insp = sub.add_parser("inspect", help="Inspect a built blitzpy AOT artifact manifest and verification proof")
+    # pyblitz inspect <artifact_dir>
+    p_insp = sub.add_parser("inspect", help="Inspect a built pyblitz AOT artifact manifest and verification proof")
     p_insp.add_argument("artifact_dir", help="Path to artifact directory containing manifest.json")
 
-    # blitzpy check (every-improvement safety + concurrency + speed regression gate)
+    # pyblitz check (every-improvement safety + concurrency + speed regression gate)
     p_check = sub.add_parser(
         "check",
         help="Run full test, trap soundness, concurrency, and speed regression gate against baseline_gate.json",
@@ -426,7 +426,7 @@ def main(argv: list[str] | None = None) -> int:
     p_check.add_argument("--json-out", default=None, help="Write full check JSON report to this path")
     p_check.add_argument("--markdown-summary", default=None, help="Write Markdown scorecard summary to this path")
 
-    # blitzpy install-hooks
+    # pyblitz install-hooks
     sub.add_parser(
         "install-hooks",
         help="Configure git core.hooksPath=.githooks and verify .githooks/pre-commit is executable",
@@ -447,7 +447,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         kind = "DROP-IN PYTHON MODULE" if res.as_module else "STANDALONE AOT ARTIFACT"
         print("=" * 94)
-        print(f"  BLITZPY {kind} BUILT: {res.output_dir}")
+        print(f"  PYBLITZ {kind} BUILT: {res.output_dir}")
         print("=" * 94)
         print(f"  Compiled native functions : {res.compiled_count}")
         print(f"  Kept in Python (Tier 0)   : {res.kept_python_count}")
@@ -487,9 +487,9 @@ def main(argv: list[str] | None = None) -> int:
             from benchmarks.regression_gate import run_regression_gate
         except ModuleNotFoundError:
             print(
-                "Error: `blitzpy check` requires the source repository checkout (the `benchmarks/` suite "
+                "Error: `pyblitz check` requires the source repository checkout (the `benchmarks/` suite "
                 "is not bundled in the installed wheel).\n"
-                "Use `blitzpy bench` to run the built-in compiler verification & benchmark suite.",
+                "Use `pyblitz bench` to run the built-in compiler verification & benchmark suite.",
                 file=sys.stderr,
             )
             return 2

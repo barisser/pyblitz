@@ -10,9 +10,9 @@ import tempfile
 import unittest
 
 from benchmarks.pyperf_suite import mandelbrot_count
-from blitzpy import SpeculativeCompiler
-from blitzpy.static_analyzer import analyze_function
-from blitzpy.workloads import WeirdInt
+from pyblitz import SpeculativeCompiler
+from pyblitz.static_analyzer import analyze_function
+from pyblitz.workloads import WeirdInt
 
 
 def _count_primes_range(start, count):
@@ -234,7 +234,7 @@ class TestIntParallelAndDivisibility(unittest.TestCase):
                 sys.executable,
                 str(demo_path),
                 "--only",
-                "cpython,blitzpy",
+                "cpython,pyblitz",
                 "--seconds",
                 "0.3",
                 "--start",
@@ -252,17 +252,17 @@ class TestIntParallelAndDivisibility(unittest.TestCase):
         data = json.loads(out_json.read_text(encoding="utf-8"))
         by_tech = {row["tech"]: row for row in data["results"]}
         self.assertIn("cpython", by_tech)
-        self.assertIn("blitzpy", by_tech)
+        self.assertIn("pyblitz", by_tech)
         self.assertTrue(by_tech["cpython"]["ok"])
-        self.assertTrue(by_tech["blitzpy"]["ok"])
+        self.assertTrue(by_tech["pyblitz"]["ok"])
         self.assertTrue(by_tech["cpython"]["prefix_ok"])
-        self.assertTrue(by_tech["blitzpy"]["prefix_ok"])
+        self.assertTrue(by_tech["pyblitz"]["prefix_ok"])
         self.assertGreater(
-            by_tech["blitzpy"]["primes_per_sec"],
+            by_tech["pyblitz"]["primes_per_sec"],
             by_tech["cpython"]["primes_per_sec"] * 20.0,
         )
-        for trap_name, trap_res in by_tech["blitzpy"]["traps"].items():
-            self.assertEqual(trap_res["status"], "PASS", f"blitzpy failed trap {trap_name}: {trap_res}")
+        for trap_name, trap_res in by_tech["pyblitz"]["traps"].items():
+            self.assertEqual(trap_res["status"], "PASS", f"pyblitz failed trap {trap_name}: {trap_res}")
 
 
 if __name__ == "__main__":

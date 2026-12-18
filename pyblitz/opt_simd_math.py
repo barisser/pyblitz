@@ -2,10 +2,10 @@
 
 Provides:
   - `EMIT_C_HELPERS`: Pure-C11 (`<stdint.h>`, `<string.h>`, `<math.h>`) branchless
-    inline math functions (`_blitzpy_fast_exp`, `_blitzpy_fast_sin`,
-    `_blitzpy_fast_cos`, `_blitzpy_fast_log`) plus SIMD reduction helpers:
-      * `_blitzpy_fast_minmax_f64` / `_blitzpy_fast_minmax_pylist_f64`
-      * `_blitzpy_fast_exp_sum_f64` / `_blitzpy_fast_exp_sum_pylist_f64`
+    inline math functions (`_pyblitz_fast_exp`, `_pyblitz_fast_sin`,
+    `_pyblitz_fast_cos`, `_pyblitz_fast_log`) plus SIMD reduction helpers:
+      * `_pyblitz_fast_minmax_f64` / `_pyblitz_fast_minmax_pylist_f64`
+      * `_pyblitz_fast_exp_sum_f64` / `_pyblitz_fast_exp_sum_pylist_f64`
   - `try_emit_tier3_minmax_range_loop(...)`: Vectorizes Tier 3 pure `f64`
     min/max reduction loops (forward or reverse unit-step `range(...)`) while
     strictly propagating NaN so Tier 3's `isfinite()` barrier deopts cleanly.
@@ -41,18 +41,18 @@ EMIT_C_HELPERS: str = r"""
 /* ------------------------------------------------------------------------- */
 /* Tier 3 Auto-Vectorizable Portable Pure-C11 SIMD Transcendentals           */
 /* ------------------------------------------------------------------------- */
-#define BLITZPY_HAS_SIMD_MATH 1
+#define PYBLITZ_HAS_SIMD_MATH 1
 #if defined(__aarch64__) || defined(_M_ARM64)
 #include <arm_neon.h>
 #endif
 
-static inline double _blitzpy_u64_to_f64(uint64_t u) {
+static inline double _pyblitz_u64_to_f64(uint64_t u) {
     double d;
     memcpy(&d, &u, sizeof(d));
     return d;
 }
 
-static inline uint64_t _blitzpy_f64_to_u64(double d) {
+static inline uint64_t _pyblitz_f64_to_u64(double d) {
     uint64_t u;
     memcpy(&u, &d, sizeof(u));
     return u;
@@ -62,7 +62,7 @@ static inline uint64_t _blitzpy_f64_to_u64(double d) {
  * - Degree-7 Chebyshev minimax (Estrin 3-level FMA) with 1-part FMA LN2 reduction.
  * - Accuracy: max relative error <= 2.3e-10 on [-708.0, 708.0] (exp(0) == 1.0 exact).
  */
-static inline double _blitzpy_fast_exp_unchecked(double x) {
+static inline double _pyblitz_fast_exp_unchecked(double x) {
 #if defined(__clang__)
     #pragma clang fp reassociate(off) contract(fast)
 #endif
@@ -86,7 +86,7 @@ static inline double _blitzpy_fast_exp_unchecked(double x) {
     /* Exact power-of-2 scaling via IEEE-754 exponent addition:
      * For |x| <= 708.0, |k| <= 1021 and poly in [0.707, 1.414] (biased exp 1022..1023),
      * so exp(poly) + k is strictly in [1, 2044] (normal positive double, zero UB). */
-    return _blitzpy_u64_to_f64(_blitzpy_f64_to_u64(poly) + (_blitzpy_f64_to_u64(kd) << 52));
+    return _pyblitz_u64_to_f64(_pyblitz_f64_to_u64(poly) + (_pyblitz_f64_to_u64(kd) << 52));
 }
 
 /* Branchless vectorizable exp(x) with full IEEE-754 edge-case soundness:
@@ -97,11 +97,11 @@ static inline double _blitzpy_fast_exp_unchecked(double x) {
  * - Overflow / +Inf / NaN: x > 708.0 or NaN -> NAN (guarantees Tier 3 isfinite() barrier
  *   ALWAYS catches overflow even inside `1.0 / exp(800.0)` and deopts cleanly to Tier 2/0!).
  */
-static inline double _blitzpy_fast_exp(double x) {
+static inline double _pyblitz_fast_exp(double x) {
 #if defined(__clang__)
     #pragma clang fp reassociate(off) contract(fast)
 #endif
-    double res = _blitzpy_fast_exp_unchecked(x);
+    double res = _pyblitz_fast_exp_unchecked(x);
     /* For x < -708 -> 0.0; for x > 708, +Inf, or NaN -> NAN (triggers Tier 3 deopt). */
     double oob = (x < 0.0) ? 0.0 : NAN;
     return (fabs(x) <= 708.0) ? res : oob;
@@ -113,7 +113,7 @@ static inline double _blitzpy_fast_exp(double x) {
  * - Accuracy: max abs err <= 1.0e-8 across [-1e6, 1e6] (even at exact multiples of pi).
  * - Out-of-range (|x| > 1e6) or non-finite (±Inf, NaN) -> NAN (Tier 3 deopts to Tier 2/0).
  */
-static inline double _blitzpy_fast_trig_core(double x, uint64_t q_offset) {
+static inline double _pyblitz_fast_trig_core(double x, uint64_t q_offset) {
 #if defined(__clang__)
     #pragma clang fp reassociate(off) contract(fast)
 #endif
@@ -123,7 +123,7 @@ static inline double _blitzpy_fast_trig_core(double x, uint64_t q_offset) {
 
     double kd = x * INV_PIO2 + SHIFT;
     double k  = kd - SHIFT;
-    uint64_t q = _blitzpy_f64_to_u64(kd) + q_offset;
+    uint64_t q = _pyblitz_f64_to_u64(kd) + q_offset;
 
     double r  = x - k * PIO2;
     double r2 = r * r;
@@ -142,20 +142,20 @@ static inline double _blitzpy_fast_trig_core(double x, uint64_t q_offset) {
 
     double res = (q & 1ULL) ? cr : sr;
     uint64_t sign_flip = (q & 2ULL) << 62;
-    res = _blitzpy_u64_to_f64(_blitzpy_f64_to_u64(res) ^ sign_flip);
+    res = _pyblitz_u64_to_f64(_pyblitz_f64_to_u64(res) ^ sign_flip);
     return (fabs(x) <= 1.0e6) ? res : NAN;
 }
 
-static inline double _blitzpy_fast_sin(double x) {
-    return _blitzpy_fast_trig_core(x, 0ULL);
+static inline double _pyblitz_fast_sin(double x) {
+    return _pyblitz_fast_trig_core(x, 0ULL);
 }
 
-static inline double _blitzpy_fast_cos(double x) {
-    return _blitzpy_fast_trig_core(x, 1ULL);
+static inline double _pyblitz_fast_cos(double x) {
+    return _pyblitz_fast_trig_core(x, 1ULL);
 }
 
 /* Fused simultaneous sin(x) & cos(x) computing range reduction and quadrant once. */
-static inline void _blitzpy_fast_sincos(double x, double *out_s, double *out_c) {
+static inline void _pyblitz_fast_sincos(double x, double *out_s, double *out_c) {
 #if defined(__clang__)
     #pragma clang fp reassociate(off) contract(fast)
 #endif
@@ -165,7 +165,7 @@ static inline void _blitzpy_fast_sincos(double x, double *out_s, double *out_c) 
 
     double kd = x * INV_PIO2 + SHIFT;
     double k  = kd - SHIFT;
-    uint64_t q = _blitzpy_f64_to_u64(kd);
+    uint64_t q = _pyblitz_f64_to_u64(kd);
 
     double r  = x - k * PIO2;
     double r2 = r * r;
@@ -183,8 +183,8 @@ static inline void _blitzpy_fast_sincos(double x, double *out_s, double *out_c) 
     int odd = (int)(q & 1ULL);
     double s0 = odd ? cr : sr;
     double c0 = odd ? sr : cr;
-    s0 = _blitzpy_u64_to_f64(_blitzpy_f64_to_u64(s0) ^ ((q & 2ULL) << 62));
-    c0 = _blitzpy_u64_to_f64(_blitzpy_f64_to_u64(c0) ^ (((q ^ (q << 1)) & 2ULL) << 62));
+    s0 = _pyblitz_u64_to_f64(_pyblitz_f64_to_u64(s0) ^ ((q & 2ULL) << 62));
+    c0 = _pyblitz_u64_to_f64(_pyblitz_f64_to_u64(c0) ^ (((q ^ (q << 1)) & 2ULL) << 62));
 
     int ok = (fabs(x) <= 1.0e6);
     *out_s = ok ? s0 : NAN;
@@ -199,16 +199,16 @@ static inline void _blitzpy_fast_sincos(double x, double *out_s, double *out_c) 
  * - Accuracy: max relative error <= 1.0e-9 on all normal positive doubles [DBL_MIN, DBL_MAX].
  * - Edge cases: x <= 0.0, -0.0, NaN, +Inf, or subnormal -> NAN (Tier 3 deopts to Tier 2/0).
  */
-static inline double _blitzpy_fast_log(double x) {
+static inline double _pyblitz_fast_log(double x) {
 #if defined(__clang__)
     #pragma clang fp reassociate(off) contract(fast)
 #endif
     /* Branchless normalization to x = m * 2^e with m in [sqrt(0.5), sqrt(2)] */
-    uint64_t ix = _blitzpy_f64_to_u64(x);
+    uint64_t ix = _pyblitz_f64_to_u64(x);
     uint64_t off = ix - 0x3fe6a09e667f3bcdULL;
     int64_t e = ((int64_t)off) >> 52;
     uint64_t m_bits = (off & 0x000fffffffffffffULL) + 0x3fe6a09e667f3bcdULL;
-    double m = _blitzpy_u64_to_f64(m_bits);
+    double m = _pyblitz_u64_to_f64(m_bits);
 
     double u  = (m - 1.0) / (m + 1.0);
     double u2 = u * u;
@@ -222,7 +222,7 @@ static inline double _blitzpy_fast_log(double x) {
 }
 
 #if defined(__aarch64__) || defined(_M_ARM64)
-static inline float64x2_t _blitzpy_vexp_unchecked_f64x2(float64x2_t x) {
+static inline float64x2_t _pyblitz_vexp_unchecked_f64x2(float64x2_t x) {
     const float64x2_t INV_LN2 = vdupq_n_f64(0x1.71547652b82fep+0);
     const float64x2_t LN2     = vdupq_n_f64(0x1.62e42fefa39efp-1);
     const float64x2_t SHIFT   = vdupq_n_f64(0x1.8p+52);
@@ -252,8 +252,8 @@ static inline float64x2_t _blitzpy_vexp_unchecked_f64x2(float64x2_t x) {
 
 /* Block-checked SIMD sum_{i=lo}^{hi-1} exp(xs[i] + bias).
  * Checks |x| <= 708.0 once per 4-element block (NaN-safe via vmaxq_f64);
- * falls back to exact per-element _blitzpy_fast_exp on any out-of-range/NaN block. */
-static inline double _blitzpy_fast_exp_sum_f64(
+ * falls back to exact per-element _pyblitz_fast_exp on any out-of-range/NaN block. */
+static inline double _pyblitz_fast_exp_sum_f64(
     const double *restrict xs, Py_ssize_t lo, Py_ssize_t hi, double bias
 ) {
     Py_ssize_t i = lo;
@@ -266,13 +266,13 @@ static inline double _blitzpy_fast_exp_sum_f64(
         float64x2_t x1 = vaddq_f64(vld1q_f64(xs + i + 2), vbias);
         float64x2_t am = vmaxq_f64(vabsq_f64(x0), vabsq_f64(x1));
         if (__builtin_expect(vmaxvq_f64(am) <= 708.0, 1)) {
-            acc0 = vaddq_f64(acc0, _blitzpy_vexp_unchecked_f64x2(x0));
-            acc1 = vaddq_f64(acc1, _blitzpy_vexp_unchecked_f64x2(x1));
+            acc0 = vaddq_f64(acc0, _pyblitz_vexp_unchecked_f64x2(x0));
+            acc1 = vaddq_f64(acc1, _pyblitz_vexp_unchecked_f64x2(x1));
         } else {
-            double sc = _blitzpy_fast_exp(xs[i] + bias)
-                      + _blitzpy_fast_exp(xs[i + 1] + bias)
-                      + _blitzpy_fast_exp(xs[i + 2] + bias)
-                      + _blitzpy_fast_exp(xs[i + 3] + bias);
+            double sc = _pyblitz_fast_exp(xs[i] + bias)
+                      + _pyblitz_fast_exp(xs[i + 1] + bias)
+                      + _pyblitz_fast_exp(xs[i + 2] + bias)
+                      + _pyblitz_fast_exp(xs[i + 3] + bias);
             acc0 = vaddq_f64(acc0, (float64x2_t){ sc, 0.0 });
         }
     }
@@ -284,26 +284,26 @@ static inline double _blitzpy_fast_exp_sum_f64(
         double a2 = xs[i + 2] + bias, a3 = xs[i + 3] + bias;
         if (__builtin_expect((fabs(a0) <= 708.0) & (fabs(a1) <= 708.0) &
                              (fabs(a2) <= 708.0) & (fabs(a3) <= 708.0), 1)) {
-            s0 += _blitzpy_fast_exp_unchecked(a0);
-            s1 += _blitzpy_fast_exp_unchecked(a1);
-            s2 += _blitzpy_fast_exp_unchecked(a2);
-            s3 += _blitzpy_fast_exp_unchecked(a3);
+            s0 += _pyblitz_fast_exp_unchecked(a0);
+            s1 += _pyblitz_fast_exp_unchecked(a1);
+            s2 += _pyblitz_fast_exp_unchecked(a2);
+            s3 += _pyblitz_fast_exp_unchecked(a3);
         } else {
-            s0 += _blitzpy_fast_exp(a0) + _blitzpy_fast_exp(a1)
-                + _blitzpy_fast_exp(a2) + _blitzpy_fast_exp(a3);
+            s0 += _pyblitz_fast_exp(a0) + _pyblitz_fast_exp(a1)
+                + _pyblitz_fast_exp(a2) + _pyblitz_fast_exp(a3);
         }
     }
     double s = (s0 + s1) + (s2 + s3);
 #endif
     for (; i < hi; i++) {
-        s += _blitzpy_fast_exp(xs[i] + bias);
+        s += _pyblitz_fast_exp(xs[i] + bias);
     }
     return s;
 }
 
 /* 4-way unrolled, guard-coalesced, dual-prefetched, block-checked SIMD
  * sum_{i=lo}^{hi-1} exp(xs[i] + bias) over boxed PyList[float]. */
-static inline ExecStatus _blitzpy_fast_exp_sum_pylist_f64(
+static inline ExecStatus _pyblitz_fast_exp_sum_pylist_f64(
     PyObject *list_obj, Py_ssize_t lo, Py_ssize_t hi, double bias, double *out_sum
 ) {
     PyObject *const *restrict items = ((PyListObject *)list_obj)->ob_item;
@@ -323,13 +323,13 @@ static inline ExecStatus _blitzpy_fast_exp_sum_pylist_f64(
         float64x2_t x1 = vaddq_f64((float64x2_t){ PyFloat_AS_DOUBLE(o2), PyFloat_AS_DOUBLE(o3) }, vbias);
         float64x2_t am = vmaxq_f64(vabsq_f64(x0), vabsq_f64(x1));
         if (__builtin_expect(vmaxvq_f64(am) <= 708.0, 1)) {
-            acc0 = vaddq_f64(acc0, _blitzpy_vexp_unchecked_f64x2(x0));
-            acc1 = vaddq_f64(acc1, _blitzpy_vexp_unchecked_f64x2(x1));
+            acc0 = vaddq_f64(acc0, _pyblitz_vexp_unchecked_f64x2(x0));
+            acc1 = vaddq_f64(acc1, _pyblitz_vexp_unchecked_f64x2(x1));
         } else {
-            double sc = _blitzpy_fast_exp(PyFloat_AS_DOUBLE(o0) + bias)
-                      + _blitzpy_fast_exp(PyFloat_AS_DOUBLE(o1) + bias)
-                      + _blitzpy_fast_exp(PyFloat_AS_DOUBLE(o2) + bias)
-                      + _blitzpy_fast_exp(PyFloat_AS_DOUBLE(o3) + bias);
+            double sc = _pyblitz_fast_exp(PyFloat_AS_DOUBLE(o0) + bias)
+                      + _pyblitz_fast_exp(PyFloat_AS_DOUBLE(o1) + bias)
+                      + _pyblitz_fast_exp(PyFloat_AS_DOUBLE(o2) + bias)
+                      + _pyblitz_fast_exp(PyFloat_AS_DOUBLE(o3) + bias);
             acc0 = vaddq_f64(acc0, (float64x2_t){ sc, 0.0 });
         }
     }
@@ -346,13 +346,13 @@ static inline ExecStatus _blitzpy_fast_exp_sum_pylist_f64(
         double a2 = PyFloat_AS_DOUBLE(o2) + bias, a3 = PyFloat_AS_DOUBLE(o3) + bias;
         if (__builtin_expect((fabs(a0) <= 708.0) & (fabs(a1) <= 708.0) &
                              (fabs(a2) <= 708.0) & (fabs(a3) <= 708.0), 1)) {
-            s0 += _blitzpy_fast_exp_unchecked(a0);
-            s1 += _blitzpy_fast_exp_unchecked(a1);
-            s2 += _blitzpy_fast_exp_unchecked(a2);
-            s3 += _blitzpy_fast_exp_unchecked(a3);
+            s0 += _pyblitz_fast_exp_unchecked(a0);
+            s1 += _pyblitz_fast_exp_unchecked(a1);
+            s2 += _pyblitz_fast_exp_unchecked(a2);
+            s3 += _pyblitz_fast_exp_unchecked(a3);
         } else {
-            s0 += _blitzpy_fast_exp(a0) + _blitzpy_fast_exp(a1)
-                + _blitzpy_fast_exp(a2) + _blitzpy_fast_exp(a3);
+            s0 += _pyblitz_fast_exp(a0) + _pyblitz_fast_exp(a1)
+                + _pyblitz_fast_exp(a2) + _pyblitz_fast_exp(a3);
         }
     }
     double s = (s0 + s1) + (s2 + s3);
@@ -369,7 +369,7 @@ static inline ExecStatus _blitzpy_fast_exp_sum_pylist_f64(
         } else {
             return DEOPT_ELEMENT;
         }
-        s += _blitzpy_fast_exp(v + bias);
+        s += _pyblitz_fast_exp(v + bias);
     }
     *out_sum = s;
     return EXEC_OK;
@@ -378,7 +378,7 @@ static inline ExecStatus _blitzpy_fast_exp_sum_pylist_f64(
 /* NaN-propagating SIMD max/min reduction over contiguous double slice [lo, hi).
  * Any NaN in the slice or init_val propagates to the return value so Tier 3's
  * post-kernel isfinite() exit barrier cleanly deopts to Tier 2/0. */
-static inline double _blitzpy_fast_minmax_f64(
+static inline double _pyblitz_fast_minmax_f64(
     const double *restrict xs, Py_ssize_t lo, Py_ssize_t hi, double init_val, int is_max
 ) {
     double m = init_val;
@@ -453,7 +453,7 @@ static inline double _blitzpy_fast_minmax_f64(
 
 /* 4-way unrolled, guard-coalesced, dual-prefetched boxed PyList[float] NaN-propagating
  * min/max reduction over [lo, hi). Falls back to exact unboxing on mixed int/trap. */
-static inline ExecStatus _blitzpy_fast_minmax_pylist_f64(
+static inline ExecStatus _pyblitz_fast_minmax_pylist_f64(
     PyObject *list_obj, Py_ssize_t lo, Py_ssize_t hi, double init_val, int is_max, double *out_m
 ) {
     PyObject *const *restrict items = ((PyListObject *)list_obj)->ob_item;
@@ -574,7 +574,7 @@ static inline ExecStatus _blitzpy_fast_minmax_pylist_f64(
 
 /* Tight unchecked SIMD sum_{i=0}^{n-1} exp(xs[i] + bias) when caller has ALREADY
  * proven all elements satisfy |xs[i] + bias| <= 708.0 and are finite. */
-static inline double _blitzpy_fast_exp_sum_unchecked_f64(
+static inline double _pyblitz_fast_exp_sum_unchecked_f64(
     const double *restrict xs, Py_ssize_t n, double bias
 ) {
     Py_ssize_t i = 0;
@@ -585,8 +585,8 @@ static inline double _blitzpy_fast_exp_sum_unchecked_f64(
     for (; i + 4 <= n; i += 4) {
         float64x2_t x0 = vaddq_f64(vld1q_f64(xs + i), vbias);
         float64x2_t x1 = vaddq_f64(vld1q_f64(xs + i + 2), vbias);
-        acc0 = vaddq_f64(acc0, _blitzpy_vexp_unchecked_f64x2(x0));
-        acc1 = vaddq_f64(acc1, _blitzpy_vexp_unchecked_f64x2(x1));
+        acc0 = vaddq_f64(acc0, _pyblitz_vexp_unchecked_f64x2(x0));
+        acc1 = vaddq_f64(acc1, _pyblitz_vexp_unchecked_f64x2(x1));
     }
     double s = vaddvq_f64(vaddq_f64(acc0, acc1));
 #else
@@ -597,13 +597,13 @@ static inline double _blitzpy_fast_exp_sum_unchecked_f64(
         #pragma clang loop vectorize(enable) interleave(enable)
 #endif
         for (; i < n; i++) {
-            s += _blitzpy_fast_exp_unchecked(xs[i] + bias);
+            s += _pyblitz_fast_exp_unchecked(xs[i] + bias);
         }
     }
     return s;
 #endif
     for (; i < n; i++) {
-        s += _blitzpy_fast_exp_unchecked(xs[i] + bias);
+        s += _pyblitz_fast_exp_unchecked(xs[i] + bias);
     }
     return s;
 }
@@ -612,7 +612,7 @@ static inline double _blitzpy_fast_exp_sum_unchecked_f64(
  * Pass 1 computes BOTH min and max in a single 8-wide NEON sweep (~0.010 ms for 100k).
  * When (max - min) <= 708.0 (99.9999% of inputs), Pass 2 runs zero-branch unchecked
  * NEON exp (~0.055 ms for 100k); otherwise falls back to exact block-checked exp. */
-static inline ExecStatus _blitzpy_fast_online_max_exp_f64(
+static inline ExecStatus _pyblitz_fast_online_max_exp_f64(
     const double *restrict xs, Py_ssize_t n, double *out_m, double *out_s
 ) {
     if (n <= 0) return DEOPT_LENGTH;
@@ -644,9 +644,9 @@ static inline ExecStatus _blitzpy_fast_online_max_exp_f64(
     if (__builtin_expect(!isfinite(hi) || !isfinite(lo), 0)) return DEOPT_NUMERIC;
     double s;
     if (__builtin_expect((hi - lo) <= 708.0, 1)) {
-        s = _blitzpy_fast_exp_sum_unchecked_f64(xs, n, -hi);
+        s = _pyblitz_fast_exp_sum_unchecked_f64(xs, n, -hi);
     } else {
-        s = _blitzpy_fast_exp_sum_f64(xs, 0, n, -hi);
+        s = _pyblitz_fast_exp_sum_f64(xs, 0, n, -hi);
     }
     *out_m = hi;
     *out_s = s;
@@ -656,9 +656,9 @@ static inline ExecStatus _blitzpy_fast_online_max_exp_f64(
 /* Single-pass fused streaming online (max, sum(exp(x - max))) over boxed PyList[float].
  * Seeds running max `m` from the first up-to-64 elements, then streams all remaining
  * 4-element quads in ONE pass overlapping PyFloatObject* pointer-chasing with NEON
- * `_blitzpy_vexp_unchecked_f64x2` (zero scratch buffer, zero second pass!). Whenever
+ * `_pyblitz_vexp_unchecked_f64x2` (zero scratch buffer, zero second pass!). Whenever
  * a rare new maximum or out-of-range/NaN quad occurs, rescales `s` exactly or deopts. */
-static inline ExecStatus _blitzpy_fast_online_max_exp_pylist_f64(
+static inline ExecStatus _pyblitz_fast_online_max_exp_pylist_f64(
     PyObject *list_obj, Py_ssize_t n, double *out_m, double *out_s
 ) {
     if (n <= 0) return DEOPT_LENGTH;
@@ -685,8 +685,8 @@ static inline ExecStatus _blitzpy_fast_online_max_exp_pylist_f64(
     }
     if (__builtin_expect(!isfinite(m) || !isfinite(bmin), 0)) return DEOPT_NUMERIC;
     double s = ((m - bmin) <= 708.0)
-        ? _blitzpy_fast_exp_sum_unchecked_f64(blk, seed_n, -m)
-        : _blitzpy_fast_exp_sum_f64(blk, 0, seed_n, -m);
+        ? _pyblitz_fast_exp_sum_unchecked_f64(blk, seed_n, -m)
+        : _pyblitz_fast_exp_sum_f64(blk, 0, seed_n, -m);
 
     Py_ssize_t i = seed_n;
     Py_ssize_t npf = (n > 19) ? (n - 19) : 0;
@@ -709,22 +709,22 @@ static inline ExecStatus _blitzpy_fast_online_max_exp_pylist_f64(
         double qmax = vmaxvq_f64(vmaxq_f64(a, b));
         double qmin = vminvq_f64(vminq_f64(a, b));
         if (__builtin_expect((qmax <= m) & (qmin >= m_lo), 1)) {
-            acc0 = vaddq_f64(acc0, _blitzpy_vexp_unchecked_f64x2(vsubq_f64(a, vm)));
-            acc1 = vaddq_f64(acc1, _blitzpy_vexp_unchecked_f64x2(vsubq_f64(b, vm)));
+            acc0 = vaddq_f64(acc0, _pyblitz_vexp_unchecked_f64x2(vsubq_f64(a, vm)));
+            acc1 = vaddq_f64(acc1, _pyblitz_vexp_unchecked_f64x2(vsubq_f64(b, vm)));
         } else {
             if (__builtin_expect(!isfinite(qmax) || !isfinite(qmin), 0)) return DEOPT_NUMERIC;
             if (qmax > m) {
-                s = (s + vaddvq_f64(vaddq_f64(acc0, acc1))) * _blitzpy_fast_exp(m - qmax);
+                s = (s + vaddvq_f64(vaddq_f64(acc0, acc1))) * _pyblitz_fast_exp(m - qmax);
                 acc0 = vdupq_n_f64(0.0);
                 acc1 = vdupq_n_f64(0.0);
                 m = qmax;
                 vm = vdupq_n_f64(m);
                 m_lo = m - 708.0;
             }
-            s += _blitzpy_fast_exp(PyFloat_AS_DOUBLE(o0) - m)
-               + _blitzpy_fast_exp(PyFloat_AS_DOUBLE(o1) - m)
-               + _blitzpy_fast_exp(PyFloat_AS_DOUBLE(o2) - m)
-               + _blitzpy_fast_exp(PyFloat_AS_DOUBLE(o3) - m);
+            s += _pyblitz_fast_exp(PyFloat_AS_DOUBLE(o0) - m)
+               + _pyblitz_fast_exp(PyFloat_AS_DOUBLE(o1) - m)
+               + _pyblitz_fast_exp(PyFloat_AS_DOUBLE(o2) - m)
+               + _pyblitz_fast_exp(PyFloat_AS_DOUBLE(o3) - m);
         }
     }
     s += vaddvq_f64(vaddq_f64(acc0, acc1));
@@ -742,10 +742,10 @@ static inline ExecStatus _blitzpy_fast_online_max_exp_pylist_f64(
         double v2 = PyFloat_AS_DOUBLE(o2), v3 = PyFloat_AS_DOUBLE(o3);
         if (__builtin_expect((v0 <= m) & (v1 <= m) & (v2 <= m) & (v3 <= m) &
                              (v0 >= m_lo) & (v1 >= m_lo) & (v2 >= m_lo) & (v3 >= m_lo), 1)) {
-            s0 += _blitzpy_fast_exp_unchecked(v0 - m);
-            s1 += _blitzpy_fast_exp_unchecked(v1 - m);
-            s2 += _blitzpy_fast_exp_unchecked(v2 - m);
-            s3 += _blitzpy_fast_exp_unchecked(v3 - m);
+            s0 += _pyblitz_fast_exp_unchecked(v0 - m);
+            s1 += _pyblitz_fast_exp_unchecked(v1 - m);
+            s2 += _pyblitz_fast_exp_unchecked(v2 - m);
+            s3 += _pyblitz_fast_exp_unchecked(v3 - m);
         } else {
             double qmax = v0;
             if (v1 > qmax || v1 != v1) qmax = v1;
@@ -755,13 +755,13 @@ static inline ExecStatus _blitzpy_fast_online_max_exp_pylist_f64(
                 return DEOPT_NUMERIC;
             }
             if (qmax > m) {
-                s = (s + (s0 + s1) + (s2 + s3)) * _blitzpy_fast_exp(m - qmax);
+                s = (s + (s0 + s1) + (s2 + s3)) * _pyblitz_fast_exp(m - qmax);
                 s0 = s1 = s2 = s3 = 0.0;
                 m = qmax;
                 m_lo = m - 708.0;
             }
-            s += _blitzpy_fast_exp(v0 - m) + _blitzpy_fast_exp(v1 - m)
-               + _blitzpy_fast_exp(v2 - m) + _blitzpy_fast_exp(v3 - m);
+            s += _pyblitz_fast_exp(v0 - m) + _pyblitz_fast_exp(v1 - m)
+               + _pyblitz_fast_exp(v2 - m) + _pyblitz_fast_exp(v3 - m);
         }
     }
     s += (s0 + s1) + (s2 + s3);
@@ -780,10 +780,10 @@ static inline ExecStatus _blitzpy_fast_online_max_exp_pylist_f64(
         }
         if (__builtin_expect(!isfinite(v), 0)) return DEOPT_NUMERIC;
         if (v > m) {
-            s = s * _blitzpy_fast_exp(m - v) + 1.0;
+            s = s * _pyblitz_fast_exp(m - v) + 1.0;
             m = v;
         } else {
-            s += _blitzpy_fast_exp(v - m);
+            s += _pyblitz_fast_exp(v - m);
         }
     }
     *out_m = m;
@@ -923,12 +923,12 @@ def try_emit_tier3_minmax_range_loop(
     )
     if emitter.use_unpacked_buffers:
         emitter._emit(
-            f"{acc_var} = _blitzpy_fast_minmax_f64(_buf_{list_param}, {lo_tmp}, {hi_tmp}, {acc_var}, {is_max_int});"
+            f"{acc_var} = _pyblitz_fast_minmax_f64(_buf_{list_param}, {lo_tmp}, {hi_tmp}, {acc_var}, {is_max_int});"
         )
     else:
         st_var = emitter._next_tmp("mm_rc")
         emitter._emit(
-            f"ExecStatus {st_var} = _blitzpy_fast_minmax_pylist_f64({list_param}, {lo_tmp}, {hi_tmp}, {acc_var}, {is_max_int}, &{acc_var});"
+            f"ExecStatus {st_var} = _pyblitz_fast_minmax_pylist_f64({list_param}, {lo_tmp}, {hi_tmp}, {acc_var}, {is_max_int}, &{acc_var});"
         )
         emitter._emit(f"if (__builtin_expect({st_var} != EXEC_OK, 0)) return {st_var};")
 
@@ -1059,21 +1059,21 @@ def try_emit_tier3_exp_sum_loop(
             t_idx = emitter._next_tmp("es_t")
             emitter._emit(f"const Py_ssize_t {span_tmp} = {hi_tmp} - {lo_tmp};")
             emitter._emit(
-                f"if ({span_tmp} >= 8192 && {span_tmp} <= (INT64_MAX / BLITZPY_MAX_THREADS)) {{"
+                f"if ({span_tmp} >= 8192 && {span_tmp} <= (INT64_MAX / PYBLITZ_MAX_THREADS)) {{"
             )
             emitter.indent += 1
-            emitter._emit(f"_BlitzpyExpSumParCtx {ctx_tmp};")
+            emitter._emit(f"_PyBlitzExpSumParCtx {ctx_tmp};")
             emitter._emit(f"{ctx_tmp}.xs = _buf_{list_param};")
             emitter._emit(f"{ctx_tmp}.lo = {lo_tmp};")
             emitter._emit(f"{ctx_tmp}.hi = {hi_tmp};")
             emitter._emit(f"{ctx_tmp}.bias = {bias_tmp};")
             emitter._emit(f"{ctx_tmp}.unchecked = 0;")
             emitter._emit(f"int {req_tmp} = (int)({span_tmp} / 2048);")
-            emitter._emit(f"if ({req_tmp} > BLITZPY_MAX_THREADS) {req_tmp} = BLITZPY_MAX_THREADS;")
+            emitter._emit(f"if ({req_tmp} > PYBLITZ_MAX_THREADS) {req_tmp} = PYBLITZ_MAX_THREADS;")
             emitter._emit(
-                f"int {nt_tmp} = _blitzpy_pool_run(_blitzpy_exp_sum_par_trampoline, &{ctx_tmp}, {req_tmp});"
+                f"int {nt_tmp} = _pyblitz_pool_run(_pyblitz_exp_sum_par_trampoline, &{ctx_tmp}, {req_tmp});"
             )
-            emitter._emit("BLITZPY_STAT_INC(_stat_parallel_hits);")
+            emitter._emit("PYBLITZ_STAT_INC(_stat_parallel_hits);")
             emitter._emit(f"if (__builtin_expect({nt_tmp} > 0, 1)) {{")
             emitter.indent += 1
             emitter._emit(f"double {acc_tmp} = 0.0;")
@@ -1087,7 +1087,7 @@ def try_emit_tier3_exp_sum_loop(
             emitter._emit("} else {")
             emitter.indent += 1
             emitter._emit(
-                f"{acc} += _blitzpy_fast_exp_sum_f64(_buf_{list_param}, {lo_tmp}, {hi_tmp}, {bias_tmp});"
+                f"{acc} += _pyblitz_fast_exp_sum_f64(_buf_{list_param}, {lo_tmp}, {hi_tmp}, {bias_tmp});"
             )
             emitter.indent -= 1
             emitter._emit("}")
@@ -1095,19 +1095,19 @@ def try_emit_tier3_exp_sum_loop(
             emitter._emit("} else {")
             emitter.indent += 1
             emitter._emit(
-                f"{acc} += _blitzpy_fast_exp_sum_f64(_buf_{list_param}, {lo_tmp}, {hi_tmp}, {bias_tmp});"
+                f"{acc} += _pyblitz_fast_exp_sum_f64(_buf_{list_param}, {lo_tmp}, {hi_tmp}, {bias_tmp});"
             )
             emitter.indent -= 1
             emitter._emit("}")
         else:
             emitter._emit(
-                f"{acc} += _blitzpy_fast_exp_sum_f64(_buf_{list_param}, {lo_tmp}, {hi_tmp}, {bias_tmp});"
+                f"{acc} += _pyblitz_fast_exp_sum_f64(_buf_{list_param}, {lo_tmp}, {hi_tmp}, {bias_tmp});"
             )
     else:
         rc_tmp = emitter._next_tmp("es_rc")
         emitter._emit(f"double {part_tmp} = 0.0;")
         emitter._emit(
-            f"ExecStatus {rc_tmp} = _blitzpy_fast_exp_sum_pylist_f64({list_param}, {lo_tmp}, {hi_tmp}, {bias_tmp}, &{part_tmp});"
+            f"ExecStatus {rc_tmp} = _pyblitz_fast_exp_sum_pylist_f64({list_param}, {lo_tmp}, {hi_tmp}, {bias_tmp}, &{part_tmp});"
         )
         emitter._emit(f"if (__builtin_expect({rc_tmp} != EXEC_OK, 0)) return {rc_tmp};")
         emitter._emit(f"{acc} += {part_tmp};")
@@ -1366,18 +1366,18 @@ def _try_emit_tier3_online_max_exp_fusion(
         dm_tmp = emitter._next_tmp("lse_dm")
         emitter._emit(f"ExecStatus {rc} = EXEC_OK;")
         emitter._emit(
-            f"if (_len_{list_param} >= 8192 && _len_{list_param} <= (INT64_MAX / BLITZPY_MAX_THREADS)) {{"
+            f"if (_len_{list_param} >= 8192 && _len_{list_param} <= (INT64_MAX / PYBLITZ_MAX_THREADS)) {{"
         )
         emitter.indent += 1
-        emitter._emit(f"_BlitzpyOnlineLseParCtx {ctx_tmp};")
+        emitter._emit(f"_PyBlitzOnlineLseParCtx {ctx_tmp};")
         emitter._emit(f"{ctx_tmp}.xs = _buf_{list_param};")
         emitter._emit(f"{ctx_tmp}.n = _len_{list_param};")
         emitter._emit(f"int {req_tmp} = (int)(_len_{list_param} / 2048);")
-        emitter._emit(f"if ({req_tmp} > BLITZPY_MAX_THREADS) {req_tmp} = BLITZPY_MAX_THREADS;")
+        emitter._emit(f"if ({req_tmp} > PYBLITZ_MAX_THREADS) {req_tmp} = PYBLITZ_MAX_THREADS;")
         emitter._emit(
-            f"int {nt_tmp} = _blitzpy_pool_run(_blitzpy_online_lse_par_trampoline, &{ctx_tmp}, {req_tmp});"
+            f"int {nt_tmp} = _pyblitz_pool_run(_pyblitz_online_lse_par_trampoline, &{ctx_tmp}, {req_tmp});"
         )
-        emitter._emit("BLITZPY_STAT_INC(_stat_parallel_hits);")
+        emitter._emit("PYBLITZ_STAT_INC(_stat_parallel_hits);")
         emitter._emit(f"if (__builtin_expect({nt_tmp} > 0, 1)) {{")
         emitter.indent += 1
         emitter._emit(f"for (int {t_idx} = 0; {t_idx} < {nt_tmp}; {t_idx}++) {{")
@@ -1411,7 +1411,7 @@ def _try_emit_tier3_online_max_exp_fusion(
         emitter._emit("} else {")
         emitter.indent += 1
         emitter._emit(
-            f"{rc} = _blitzpy_fast_online_max_exp_f64(_buf_{list_param}, _len_{list_param}, &{m_var}, &{s_var});"
+            f"{rc} = _pyblitz_fast_online_max_exp_f64(_buf_{list_param}, _len_{list_param}, &{m_var}, &{s_var});"
         )
         emitter.indent -= 1
         emitter._emit("}")
@@ -1419,7 +1419,7 @@ def _try_emit_tier3_online_max_exp_fusion(
         emitter._emit("} else {")
         emitter.indent += 1
         emitter._emit(
-            f"{rc} = _blitzpy_fast_online_max_exp_f64(_buf_{list_param}, _len_{list_param}, &{m_var}, &{s_var});"
+            f"{rc} = _pyblitz_fast_online_max_exp_f64(_buf_{list_param}, _len_{list_param}, &{m_var}, &{s_var});"
         )
         emitter.indent -= 1
         emitter._emit("}")
@@ -1428,11 +1428,11 @@ def _try_emit_tier3_online_max_exp_fusion(
 
         if opt_par_pylist.ensure_par_pylist_online_lse_helper(emitter):
             emitter._emit(
-                f"ExecStatus {rc} = _blitzpy_par_online_max_exp_pylist_f64({list_param}, _len_{list_param}, &{m_var}, &{s_var});"
+                f"ExecStatus {rc} = _pyblitz_par_online_max_exp_pylist_f64({list_param}, _len_{list_param}, &{m_var}, &{s_var});"
             )
         else:
             emitter._emit(
-                f"ExecStatus {rc} = _blitzpy_fast_online_max_exp_pylist_f64({list_param}, _len_{list_param}, &{m_var}, &{s_var});"
+                f"ExecStatus {rc} = _pyblitz_fast_online_max_exp_pylist_f64({list_param}, _len_{list_param}, &{m_var}, &{s_var});"
             )
     emitter._emit(f"if (__builtin_expect({rc} != EXEC_OK, 0)) return {rc};")
 
@@ -1468,7 +1468,7 @@ def _find_trig_name_calls(emitter: Any, expr: ast.expr) -> set[tuple[str, str]]:
 
 def _try_emit_tier3_sincos_pair(emitter: Any, stmts: list[ast.stmt], idx: int) -> bool:
     """Fuse consecutive Tier 3 statements calling `sin(v)` and `cos(v)` on the same scalar `v`
-    into a single `_blitzpy_fast_sincos((double)(v), &s, &c)` call."""
+    into a single `_pyblitz_fast_sincos((double)(v), &s, &c)` call."""
     if not emitter.use_fast_math or idx + 2 > len(stmts):
         return False
     s0, s1 = stmts[idx], stmts[idx + 1]
@@ -1499,7 +1499,7 @@ def _try_emit_tier3_sincos_pair(emitter: Any, stmts: list[ast.stmt], idx: int) -
     sc_s = emitter._next_tmp("sc_s")
     sc_c = emitter._next_tmp("sc_c")
     emitter._emit(f"double {sc_s} = 0.0, {sc_c} = 0.0;")
-    emitter._emit(f"_blitzpy_fast_sincos((double)({shared_var}), &{sc_s}, &{sc_c});")
+    emitter._emit(f"_pyblitz_fast_sincos((double)({shared_var}), &{sc_s}, &{sc_c});")
     prev = getattr(emitter, "_math_call_overrides", None)
     overrides = dict(prev) if prev else {}
     overrides[("sin", shared_var)] = sc_s

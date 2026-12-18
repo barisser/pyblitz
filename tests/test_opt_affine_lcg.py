@@ -15,9 +15,9 @@ import unittest
 
 from benchmarks.pyperf_suite import monte_carlo_pi_lcg, saxpy_list, spectral_norm_AtAv_norm, spectral_norm_eval_A
 from benchmarks.regression_gate import conv1d_sum
-from blitzpy import SpeculativeCompiler
-from blitzpy.opt_affine_lcg import affine_slice_key, compose_lcg, parse_affine_expr, pow_lcg
-from blitzpy.workloads import WeirdFloat, WeirdInt
+from pyblitz import SpeculativeCompiler
+from pyblitz.opt_affine_lcg import affine_slice_key, compose_lcg, parse_affine_expr, pow_lcg
+from pyblitz.workloads import WeirdFloat, WeirdInt
 
 
 # ---------------------------------------------------------------------------

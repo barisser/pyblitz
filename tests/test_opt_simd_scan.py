@@ -11,8 +11,8 @@ import unittest
 from pathlib import Path
 
 from benchmarks.pyperf_suite import ascii_wordcount
-from blitzpy import opt_simd_scan
-from blitzpy.compiler import SpeculativeCompiler
+from pyblitz import opt_simd_scan
+from pyblitz.compiler import SpeculativeCompiler
 
 
 class _MyStr(str):
@@ -609,7 +609,7 @@ class TestSimdByteCountCorrectness(unittest.TestCase):
             lib = ctypes.CDLL(str(so_file))
             lib.run_wc.argtypes = [ctypes.c_char_p, ctypes.c_ssize_t]
             lib.run_wc.restype = ctypes.c_int64
-            for s in ("", " ", "hello world\nfrom\tblitzpy", "a " * 5000 + "end"):
+            for s in ("", " ", "hello world\nfrom\tpyblitz", "a " * 5000 + "end"):
                 b = s.encode("ascii")
                 self.assertEqual(lib.run_wc(b, len(b)), ascii_wordcount(s))
 
@@ -648,7 +648,7 @@ class TestSimdByteCountCorrectness(unittest.TestCase):
             lib = ctypes.CDLL(str(so_file))
             lib.run_cnt.argtypes = [ctypes.c_char_p, ctypes.c_ssize_t]
             lib.run_cnt.restype = ctypes.c_int64
-            for s in ("", " ", "hello world\nfrom\tblitzpy", "a \n" * 4000):
+            for s in ("", " ", "hello world\nfrom\tpyblitz", "a \n" * 4000):
                 b = s.encode("ascii")
                 self.assertEqual(lib.run_cnt(b, len(b)), count_spaces_ascii(s))
 

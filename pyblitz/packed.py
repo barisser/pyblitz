@@ -38,8 +38,8 @@ class PackedRecords:
     """Columnar Structure-of-Arrays (SoA) table of numeric records."""
 
     def __init__(self, columns: dict[str, array], length: int) -> None:
-        self._blitzpy_soa_columns: dict[str, array] = columns
-        self._blitzpy_soa_length: int = length
+        self._pyblitz_soa_columns: dict[str, array] = columns
+        self._pyblitz_soa_length: int = length
 
     @classmethod
     def from_dicts(cls, records: Sequence[Mapping[str, Any]], fields: Sequence[str] | None = None) -> PackedRecords:
@@ -52,20 +52,20 @@ class PackedRecords:
         return cls(cols, n)
 
     def __len__(self) -> int:
-        return self._blitzpy_soa_length
+        return self._pyblitz_soa_length
 
     def __getitem__(self, idx: int) -> _RecordView:
         if idx < 0:
-            idx += self._blitzpy_soa_length
-        if idx < 0 or idx >= self._blitzpy_soa_length:
+            idx += self._pyblitz_soa_length
+        if idx < 0 or idx >= self._pyblitz_soa_length:
             raise IndexError(idx)
-        return _RecordView(self._blitzpy_soa_columns, idx)
+        return _RecordView(self._pyblitz_soa_columns, idx)
 
     def __iter__(self) -> Iterator[_RecordView]:
-        cols = self._blitzpy_soa_columns
-        for i in range(self._blitzpy_soa_length):
+        cols = self._pyblitz_soa_columns
+        for i in range(self._pyblitz_soa_length):
             yield _RecordView(cols, i)
 
     @property
     def columns(self) -> dict[str, array]:
-        return self._blitzpy_soa_columns
+        return self._pyblitz_soa_columns

@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "blitzpy"
+name = "pyblitz"
 dynamic = ["version"]
 description = "Soundness-preserving, AI-guided multi-tier speculative AOT compiler for Python (SIMD + multi-core C extensions with safe fallback)"
 readme = {file = "README.md", content-type = "text/markdown"}
@@ -11,7 +11,7 @@ requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [
-    {name = "blitzpy contributors"},
+    {name = "pyblitz contributors"},
 ]
 keywords = [
     "compiler",
@@ -57,19 +57,19 @@ bench = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/barisser/blitzpy"
-Repository = "https://github.com/barisser/blitzpy"
-Issues = "https://github.com/barisser/blitzpy/issues"
-Documentation = "https://github.com/barisser/blitzpy#readme"
+Homepage = "https://github.com/barisser/pyblitz"
+Repository = "https://github.com/barisser/pyblitz"
+Issues = "https://github.com/barisser/pyblitz/issues"
+Documentation = "https://github.com/barisser/pyblitz#readme"
 
 [project.scripts]
-blitzpy = "blitzpy.cli:main"
+pyblitz = "pyblitz.cli:main"
 
 [tool.setuptools.dynamic]
-version = {attr = "blitzpy._version.__version__"}
+version = {attr = "pyblitz._version.__version__"}
 
 [tool.setuptools.packages.find]
-include = ["blitzpy*"]
+include = ["pyblitz*"]
 
 [tool.setuptools.package-data]
-blitzpy = ["py.typed"]
+pyblitz = ["py.typed"]

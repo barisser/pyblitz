@@ -1,22 +1,22 @@
 ---
 name: Soundness / Correctness Bug
-about: Report any divergence between blitzpy native tiers and CPython (highest priority!)
+about: Report any divergence between pyblitz native tiers and CPython (highest priority!)
 labels: bug, soundness
 ---
 
 ## Summary
-Describe the input or function where `blitzpy` disagreed with CPython (wrong value, silent overflow, subclass bypass, partial mutation, or unexpected crash).
+Describe the input or function where `pyblitz` disagreed with CPython (wrong value, silent overflow, subclass bypass, partial mutation, or unexpected crash).
 
 ## Minimal Reproducer
 ```python
-from blitzpy import spec_compile
+from pyblitz import spec_compile
 
 @spec_compile
 def repro(...):
     ...
 
 # Expected (CPython):
-# Actual (blitzpy):
+# Actual (pyblitz):
 ```
 
 ## Telemetry & Tier Info

@@ -63,7 +63,7 @@ static PyObject *c_nbody_energy(PyObject *self, PyObject *const *args, Py_ssize_
 
 static PyObject *c_particle_ke(PyObject *self, PyObject *const *args, Py_ssize_t nargs) {
     Py_buffer vvx, vvy, vvz, vm;
-    PyObject *cols = PyObject_GetAttrString(args[0], "_blitzpy_soa_columns");
+    PyObject *cols = PyObject_GetAttrString(args[0], "_pyblitz_soa_columns");
     if (!cols) return NULL;
     PyObject *ovx = PyDict_GetItemString(cols, "vx");
     PyObject *ovy = PyDict_GetItemString(cols, "vy");
@@ -90,7 +90,7 @@ static PyObject *c_particle_ke(PyObject *self, PyObject *const *args, Py_ssize_t
 
 static PyObject *c_particle_pairwise(PyObject *self, PyObject *const *args, Py_ssize_t nargs) {
     Py_buffer vx, vy, vm;
-    PyObject *cols = PyObject_GetAttrString(args[0], "_blitzpy_soa_columns");
+    PyObject *cols = PyObject_GetAttrString(args[0], "_pyblitz_soa_columns");
     if (!cols) return NULL;
     PyObject_GetBuffer(PyDict_GetItemString(cols, "x"), &vx, PyBUF_ND | PyBUF_C_CONTIGUOUS);
     PyObject_GetBuffer(PyDict_GetItemString(cols, "y"), &vy, PyBUF_ND | PyBUF_C_CONTIGUOUS);
@@ -123,10 +123,10 @@ static PyMethodDef ref_methods[] = {
 };
 
 static struct PyModuleDef ref_mod = {
-    PyModuleDef_HEAD_INIT, "_blitzpy_handwritten_c_ref", "", -1, ref_methods
+    PyModuleDef_HEAD_INIT, "_pyblitz_handwritten_c_ref", "", -1, ref_methods
 };
 
-PyMODINIT_FUNC PyInit__blitzpy_handwritten_c_ref(void) {
+PyMODINIT_FUNC PyInit__pyblitz_handwritten_c_ref(void) {
     return PyModule_Create(&ref_mod);
 }
 """
@@ -135,8 +135,8 @@ PyMODINIT_FUNC PyInit__blitzpy_handwritten_c_ref(void) {
 def load_handwritten_c_ref(cache_dir: Path, rebuild: bool = False) -> Any:
     cache_dir.mkdir(parents=True, exist_ok=True)
     ext_suffix = sysconfig.get_config_var("EXT_SUFFIX") or ".so"
-    c_path = cache_dir / "_blitzpy_handwritten_c_ref.c"
-    so_path = cache_dir / f"_blitzpy_handwritten_c_ref{ext_suffix}"
+    c_path = cache_dir / "_pyblitz_handwritten_c_ref.c"
+    so_path = cache_dir / f"_pyblitz_handwritten_c_ref{ext_suffix}"
 
     if rebuild or not so_path.exists() or not c_path.exists() or c_path.read_text() != HANDWRITTEN_C_SRC:
         c_path.write_text(HANDWRITTEN_C_SRC, encoding="utf-8")
@@ -158,7 +158,7 @@ def load_handwritten_c_ref(cache_dir: Path, rebuild: bool = False) -> Any:
         if proc.returncode != 0:
             raise RuntimeError(f"Failed to compile hand-written C ref:\n{proc.stderr}")
 
-    spec = importlib.util.spec_from_file_location("_blitzpy_handwritten_c_ref", str(so_path))
+    spec = importlib.util.spec_from_file_location("_pyblitz_handwritten_c_ref", str(so_path))
     assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

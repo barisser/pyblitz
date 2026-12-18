@@ -1,10 +1,10 @@
-"""Standalone AOT Artifact & Drop-In Importable Module Builder (`blitzpy build`).
+"""Standalone AOT Artifact & Drop-In Importable Module Builder (`pyblitz build`).
 
 Supports two output modes:
   1. Drop-in Python package (`--as-module`):
        <out_dir>/<module_name>/
          ├── __init__.py        # Standard `import <module_name>` shim (SHA-256 verified,
-         │                      # BLITZPY_DISABLE_NATIVE=1 kill-switch, runtime canary)
+         │                      # PYBLITZ_DISABLE_NATIVE=1 kill-switch, runtime canary)
          ├── _original.py       # Frozen original Python source (SHA-256 verified)
          ├── manifest.json      # Deterministic manifest with SHA-256 of every .so & .c
          ├── verification.json  # Auto-fuzzer differential verification proof log
@@ -65,14 +65,14 @@ def _clang_version() -> str:
         return "unknown"
 
 
-MODULE_INIT_TEMPLATE = '''"""Auto-generated drop-in blitzpy AOT compiled module (zero AI, zero clang at runtime).
+MODULE_INIT_TEMPLATE = '''"""Auto-generated drop-in pyblitz AOT compiled module (zero AI, zero clang at runtime).
 
 Usage:
     import {module_name}
 
 Runtime controls:
-    BLITZPY_DISABLE_NATIVE=1   Emergency kill-switch (forces 100% Tier 0 pure Python)
-    BLITZPY_CANARY=<N>         Shadow-check Tier 3 every N calls & self-heal on divergence
+    PYBLITZ_DISABLE_NATIVE=1   Emergency kill-switch (forces 100% Tier 0 pure Python)
+    PYBLITZ_CANARY=<N>         Shadow-check Tier 3 every N calls & self-heal on divergence
 """
 
 from __future__ import annotations
@@ -86,7 +86,7 @@ from pathlib import Path
 from typing import Any
 
 _PKG_DIR = Path(__file__).resolve().parent
-__blitzpy_manifest__: dict[str, Any] = json.loads(
+__pyblitz_manifest__: dict[str, Any] = json.loads(
     (_PKG_DIR / "manifest.json").read_text(encoding="utf-8")
 )
 
@@ -139,16 +139,16 @@ def _load_verified_native(
 # Verify frozen source integrity and execute it directly into this module's globals
 # so internal calls (e.g., main() -> nbody_energy()) automatically invoke native tiers.
 _ORIG_PATH = _PKG_DIR / "_original.py"
-if _sha256_file(_ORIG_PATH) != __blitzpy_manifest__["source_sha256"]:
-    raise RuntimeError("blitzpy artifact integrity error: _original.py SHA-256 mismatch!")
+if _sha256_file(_ORIG_PATH) != __pyblitz_manifest__["source_sha256"]:
+    raise RuntimeError("pyblitz artifact integrity error: _original.py SHA-256 mismatch!")
 
-for _hint in __blitzpy_manifest__.get("pythonpath_hints", []):
+for _hint in __pyblitz_manifest__.get("pythonpath_hints", []):
     if _hint and os.path.isdir(_hint) and _hint not in sys.path:
         sys.path.insert(0, _hint)
 
 _orig_source = _ORIG_PATH.read_text(encoding="utf-8")
 _saved_name = __name__
-__name__ = "_blitzpy_module_origin"
+__name__ = "_pyblitz_module_origin"
 try:
     exec(compile(_orig_source, str(_ORIG_PATH), "exec"), globals())
 finally:
@@ -157,7 +157,7 @@ finally:
 _user_funcs = {{
     _k: _v
     for _k, _v in list(globals().items())
-    if callable(_v) and getattr(_v, "__module__", None) == "_blitzpy_module_origin"
+    if callable(_v) and getattr(_v, "__module__", None) == "_pyblitz_module_origin"
 }}
 for _fn in _user_funcs.values():
     try:
@@ -165,18 +165,18 @@ for _fn in _user_funcs.values():
     except Exception:
         pass
 
-_disable_native = _env_truthy("BLITZPY_DISABLE_NATIVE")
-_env_canary = os.environ.get("BLITZPY_CANARY")
+_disable_native = _env_truthy("PYBLITZ_DISABLE_NATIVE")
+_env_canary = os.environ.get("PYBLITZ_CANARY")
 _canary_interval = (
     int(_env_canary)
     if (_env_canary is not None and _env_canary.strip().isdigit())
-    else int(__blitzpy_manifest__.get("default_canary_interval", 0))
+    else int(__pyblitz_manifest__.get("default_canary_interval", 0))
 )
 
-_blitzpy_loaded_mods: dict[str, Any] = {{}}
-_blitzpy_load_statuses: dict[str, str] = {{}}
+_pyblitz_loaded_mods: dict[str, Any] = {{}}
+_pyblitz_load_statuses: dict[str, str] = {{}}
 
-for _fn_name, _entry in __blitzpy_manifest__.get("functions", {{}}).items():
+for _fn_name, _entry in __pyblitz_manifest__.get("functions", {{}}).items():
     if _fn_name not in _user_funcs:
         continue
     _orig_fn = _user_funcs[_fn_name]
@@ -184,34 +184,34 @@ for _fn_name, _entry in __blitzpy_manifest__.get("functions", {{}}).items():
     _mod, _call, _status = _load_verified_native(
         _entry, _orig_fn, _helpers, _canary_interval, _disable_native
     )
-    _blitzpy_load_statuses[_fn_name] = _status
+    _pyblitz_load_statuses[_fn_name] = _status
     if _mod is not None and _call is not None:
-        _blitzpy_loaded_mods[_fn_name] = _mod
+        _pyblitz_loaded_mods[_fn_name] = _mod
         globals()[_fn_name] = _call
 
 
-def __blitzpy_status__() -> dict[str, str]:
+def __pyblitz_status__() -> dict[str, str]:
     """Return per-function native load / fallback status."""
-    return dict(_blitzpy_load_statuses)
+    return dict(_pyblitz_load_statuses)
 
 
-def __blitzpy_stats__() -> dict[str, dict[str, int]]:
+def __pyblitz_stats__() -> dict[str, dict[str, int]]:
     """Return per-function tier-hit, zero-copy, parallel, deopt, and canary counters."""
-    return {{_k: _m.get_stats() for _k, _m in _blitzpy_loaded_mods.items()}}
+    return {{_k: _m.get_stats() for _k, _m in _pyblitz_loaded_mods.items()}}
 
 
-def __blitzpy_reset_stats__() -> None:
+def __pyblitz_reset_stats__() -> None:
     """Reset runtime telemetry counters for all compiled functions in this module."""
-    for _m in _blitzpy_loaded_mods.values():
+    for _m in _pyblitz_loaded_mods.values():
         _m.reset_stats()
 '''
 
 
 LAUNCHER_TEMPLATE = '''#!/usr/bin/env python3
-"""Auto-generated standalone blitzpy AOT launcher (zero AI, zero clang at runtime).
+"""Auto-generated standalone pyblitz AOT launcher (zero AI, zero clang at runtime).
 
 Verifies SHA-256 integrity of every compiled native `.so` against `manifest.json`,
-supports `BLITZPY_DISABLE_NATIVE=1` emergency kill-switch and runtime canary
+supports `PYBLITZ_DISABLE_NATIVE=1` emergency kill-switch and runtime canary
 self-healing, and transparently falls back to Tier 0 CPython if any binary is
 missing, tampered, or fails to load.
 """
@@ -280,13 +280,13 @@ def _load_verified_native(
 def run_artifact(canary_interval: int | None = None, show_stats: bool = True) -> dict[str, Any]:
     manifest = json.loads((ARTIFACT_DIR / "manifest.json").read_text(encoding="utf-8"))
     if canary_interval is None:
-        env_c = os.environ.get("BLITZPY_CANARY")
+        env_c = os.environ.get("PYBLITZ_CANARY")
         canary_interval = (
             int(env_c)
             if (env_c is not None and env_c.strip().isdigit())
             else int(manifest.get("default_canary_interval", 0))
         )
-    disable_native = _env_truthy("BLITZPY_DISABLE_NATIVE")
+    disable_native = _env_truthy("PYBLITZ_DISABLE_NATIVE")
 
     for extra in manifest.get("pythonpath_hints", []):
         if extra and os.path.isdir(extra) and extra not in sys.path:
@@ -296,15 +296,15 @@ def run_artifact(canary_interval: int | None = None, show_stats: bool = True) ->
     source = script_path.read_text(encoding="utf-8")
 
     if _sha256_file(script_path) != manifest["source_sha256"]:
-        raise RuntimeError("blitzpy artifact integrity error: original_script.py SHA-256 mismatch!")
+        raise RuntimeError("pyblitz artifact integrity error: original_script.py SHA-256 mismatch!")
 
-    ns: dict[str, Any] = {"__name__": "_blitzpy_artifact_target", "__file__": str(script_path)}
+    ns: dict[str, Any] = {"__name__": "_pyblitz_artifact_target", "__file__": str(script_path)}
     exec(compile(source, str(script_path), "exec"), ns)
 
     user_funcs = {
         name: obj
         for name, obj in ns.items()
-        if callable(obj) and getattr(obj, "__module__", None) == "_blitzpy_artifact_target"
+        if callable(obj) and getattr(obj, "__module__", None) == "_pyblitz_artifact_target"
     }
 
     loaded_mods: dict[str, Any] = {}
@@ -349,7 +349,7 @@ def run_artifact(canary_interval: int | None = None, show_stats: bool = True) ->
     telemetry = {name: mod.get_stats() for name, mod in loaded_mods.items()}
     if show_stats:
         print("=" * 94)
-        print(f"  BLITZPY AOT ARTIFACT RUN: {manifest['script_name']}  (wall={wall_ms:.2f}ms, canary={canary_interval})")
+        print(f"  PYBLITZ AOT ARTIFACT RUN: {manifest['script_name']}  (wall={wall_ms:.2f}ms, canary={canary_interval})")
         print("=" * 94)
         print(f"{'Function':<28} {'Status':<26} {'T3':>5} {'T2':>5} {'T1':>5} {'T0':>5} {'ZC':>5} {'Par':>5} {'CanTrip':>7}")
         print("-" * 94)
@@ -375,7 +375,7 @@ def run_artifact(canary_interval: int | None = None, show_stats: bool = True) ->
 if __name__ == "__main__":
     import argparse
 
-    p = argparse.ArgumentParser(description="Run verified blitzpy AOT compiled artifact")
+    p = argparse.ArgumentParser(description="Run verified pyblitz AOT compiled artifact")
     p.add_argument("--canary", type=int, default=None, help="Override runtime canary interval (0=off)")
     p.add_argument("--quiet", action="store_true", help="Suppress telemetry table")
     args = p.parse_args()
@@ -414,7 +414,7 @@ def build_aot_artifact(
     user_funcs: dict[str, Callable[..., Any]] = {
         name: obj
         for name, obj in ns.items()
-        if inspect.isfunction(obj) and getattr(obj, "__module__", None) == "_blitzpy_loaded_script"
+        if inspect.isfunction(obj) and getattr(obj, "__module__", None) == "_pyblitz_loaded_script"
     }
 
     compiler = SpeculativeCompiler(

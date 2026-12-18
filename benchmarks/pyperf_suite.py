@@ -1,11 +1,11 @@
-"""Standard PyPerformance & scientific Python benchmark suite for blitzpy.
+"""Standard PyPerformance & scientific Python benchmark suite for pyblitz.
 
 All 14 kernels are written in plain, untyped Python (zero Cython/Numba/typing
 decorators). Running `python3 -m benchmarks.pyperf_suite` compiles every kernel,
 verifies it against CPython (Tier 0) on both manual adversarial traps and
 auto-generated fuzz cases, benchmarks Tier 0 vs Tier 1 vs Tier 2 vs Tier 3
 (plus zero-copy `array('d')` / `PackedRecords` where applicable), and writes
-structured JSON results to `benchmarks/results_blitzpy.json`.
+structured JSON results to `benchmarks/results_pyblitz.json`.
 """
 
 from __future__ import annotations
@@ -24,9 +24,9 @@ import sys
 import time
 from typing import Any, Callable
 
-from blitzpy import PackedRecords, SpeculativeCompiler
-from blitzpy.verifier import TestCase, generate_auto_fuzz_cases, verify_compiled_function
-from blitzpy.workloads import TrackedDict, WeirdFloat, WeirdInt
+from pyblitz import PackedRecords, SpeculativeCompiler
+from pyblitz.verifier import TestCase, generate_auto_fuzz_cases, verify_compiled_function
+from pyblitz.workloads import TrackedDict, WeirdFloat, WeirdInt
 
 
 # ---------------------------------------------------------------------------
@@ -449,7 +449,7 @@ def build_pyperf_suite() -> list[PyPerfKernelSpec]:
             bench_args=(ascii_text,),
             bench_iters=10,
             test_cases=[
-                TestCase("normal_ascii", "normal", ("hello world\nfrom\tblitzpy  compiler",)),
+                TestCase("normal_ascii", "normal", ("hello world\nfrom\tpyblitz  compiler",)),
                 TestCase("edge_empty", "edge", ("",)),
                 TestCase("edge_spaces_only", "edge", ("   \n\t  ",)),
                 TestCase("type_unicode_trap", "type_trap", ("café 🚀 world\nnaïve résumé",)),
@@ -584,8 +584,8 @@ def run_pyperf_suite(
     quiet: bool = False,
 ) -> dict[str, Any]:
     root = Path(__file__).resolve().parent.parent
-    out_file = output_path or (root / "benchmarks" / "results_blitzpy.json")
-    cdir = cache_dir or (root / ".blitzpy_cache" / "pyperf_suite")
+    out_file = output_path or (root / "benchmarks" / "results_pyblitz.json")
+    cdir = cache_dir or (root / ".pyblitz_cache" / "pyperf_suite")
 
     compiler = SpeculativeCompiler(provider="offline", cache_dir=cdir, rebuild=rebuild)
     specs = build_pyperf_suite()
@@ -603,7 +603,7 @@ def run_pyperf_suite(
 
     if not quiet:
         print("=" * 104)
-        print(f"  BLITZPY PYPERFORMANCE & SCIENTIFIC SUITE ({len(specs)} plain untyped Python kernels)")
+        print(f"  PYBLITZ PYPERFORMANCE & SCIENTIFIC SUITE ({len(specs)} plain untyped Python kernels)")
         print("=" * 104)
         print(
             f"{'Kernel':28s} {'Tiers':11s} {'Verify':10s} {'T0 (ms)':>9s} {'T1 (ms)':>9s} "
@@ -747,7 +747,7 @@ def run_pyperf_suite(
 
     payload: dict[str, Any] = {
         "metadata": {
-            "suite": "blitzpy_pyperf_suite",
+            "suite": "pyblitz_pyperf_suite",
             "timestamp_utc": datetime.now(timezone.utc).isoformat(),
             "platform": platform.platform(),
             "machine": platform.machine(),

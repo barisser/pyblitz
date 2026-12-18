@@ -1,7 +1,7 @@
 """Compiler optimizations: affine bounds hoisting, 8-lane skip-ahead LCG vectorization,
 and pre-sized output list buffers.
 
-All three optimizations preserve blitzpy's non-negotiable soundness invariants:
+All three optimizations preserve pyblitz's non-negotiable soundness invariants:
   1. Part A — Entry-Hoisted Affine Bounds Proofs (Tier 3 only):
      Proves `0 <= affine_index < _len_container` in `__int128` once before a unit-step
      `range` loop (including invariant nested loops like `conv1d`), falling back to the
@@ -446,7 +446,7 @@ def try_emit_affine_hoisted_loop(
 _LCG_LANES = 8
 LCG_PAR_THRESHOLD = 16384
 
-_LCG_JUMP_C_HELPER = """static inline uint64_t _blitzpy_lcg_jump(
+_LCG_JUMP_C_HELPER = """static inline uint64_t _pyblitz_lcg_jump(
     uint64_t x, uint64_t a, uint64_t b, uint64_t mask, uint64_t steps
 ) {
     uint64_t a_res = 1ULL & mask;
@@ -984,7 +984,7 @@ def try_emit_vectorized_lcg_loop(
         for cap_nm, cap_ct in sorted(captured_outer_vars.items()):
             struct_lines.append(f"    {cap_ct} cap_{cap_nm};")
         for cname in used_counters:
-            struct_lines.append(f"    int64_t partials_{cname}[BLITZPY_MAX_THREADS];")
+            struct_lines.append(f"    int64_t partials_{cname}[PYBLITZ_MAX_THREADS];")
         struct_lines.append(f"}} {ctx_type};\n")
 
         w_lines: list[str] = [
@@ -1002,7 +1002,7 @@ def try_emit_vectorized_lcg_loop(
         w_lines.append("        return;")
         w_lines.append("    }")
         w_lines.append(
-            f"    const uint64_t _bp_xs = _blitzpy_lcg_jump(_bp_c->x_init, {a_iter}ULL, {b_iter}ULL, {mask_val}ULL, _bp_bs * (uint64_t){_LCG_LANES}ULL);"
+            f"    const uint64_t _bp_xs = _pyblitz_lcg_jump(_bp_c->x_init, {a_iter}ULL, {b_iter}ULL, {mask_val}ULL, _bp_bs * (uint64_t){_LCG_LANES}ULL);"
         )
         if ivar_read:
             w_lines.append(f"    const int64_t {st_tmp} = _bp_c->st_base;")
@@ -1074,7 +1074,7 @@ def try_emit_vectorized_lcg_loop(
         emitter._emit(f"int {nt_var} = 0;")
         emitter._emit(f"int {used_pool_var} = 0;")
         emitter._emit("Py_BEGIN_ALLOW_THREADS")
-        emitter._emit(f"{nt_var} = _blitzpy_pool_run({worker_fn}, &{ctx_var}, BLITZPY_MAX_THREADS);")
+        emitter._emit(f"{nt_var} = _pyblitz_pool_run({worker_fn}, &{ctx_var}, PYBLITZ_MAX_THREADS);")
         emitter._emit(f"if ({nt_var} > 0) {{")
         emitter.indent += 1
         emitter._emit(f"{used_pool_var} = 1;")
@@ -1086,7 +1086,7 @@ def try_emit_vectorized_lcg_loop(
         emitter.indent -= 1
         emitter._emit("}")
         emitter._emit("Py_END_ALLOW_THREADS")
-        emitter._emit(f"if ({used_pool_var}) {{ BLITZPY_STAT_INC(_stat_parallel_hits); }}")
+        emitter._emit(f"if ({used_pool_var}) {{ PYBLITZ_STAT_INC(_stat_parallel_hits); }}")
         emitter._emit(f"for (int {t_var} = 0; {t_var} < {nt_var}; {t_var}++) {{")
         emitter.indent += 1
         for cname in used_counters:
@@ -1096,7 +1096,7 @@ def try_emit_vectorized_lcg_loop(
         emitter.indent -= 1
         emitter._emit("}")
         emitter._emit(
-            f"{lcg_var} = (int64_t)_blitzpy_lcg_jump((uint64_t){lcg_var}, {a_iter}ULL, {b_iter}ULL, {mask_val}ULL, {nvec_var} * (uint64_t){_LCG_LANES}ULL);"
+            f"{lcg_var} = (int64_t)_pyblitz_lcg_jump((uint64_t){lcg_var}, {a_iter}ULL, {b_iter}ULL, {mask_val}ULL, {nvec_var} * (uint64_t){_LCG_LANES}ULL);"
         )
         emitter.indent -= 1
         emitter._emit("} else {")
@@ -1335,7 +1335,7 @@ def try_emit_presized_unrolled4_append_loop(
         for i in range(n):
             out.append(scale * a[i] + b[i])
     Pre-allocates `_outbuf_out` once, coalesces `PyFloat_CheckExact` across 4 elements,
-    prefetches `ob_item[i + 16]`, and falls back to `_blitzpy_unbox_f64_slow` for tails,
+    prefetches `ob_item[i + 16]`, and falls back to `_pyblitz_unbox_f64_slow` for tails,
     mixed `int`/`float` lists, and trap elements (freeing all local list buffers cleanly!).
     """
     if not (emitter.tier == 3 and not emitter.use_unpacked_buffers and start_is_zero):
@@ -1483,7 +1483,7 @@ def try_emit_presized_unrolled4_append_loop(
     for p in list_params:
         vt = emitter._next_tmp(f"tv_{p}")
         st = emitter._next_tmp(f"tst_{p}")
-        emitter._emit(f"double {vt}; ExecStatus {st} = _blitzpy_unbox_f64_slow({item_ptrs[p]}[{ivar}], &{vt});")
+        emitter._emit(f"double {vt}; ExecStatus {st} = _pyblitz_unbox_f64_slow({item_ptrs[p]}[{ivar}], &{vt});")
         emitter._emit(f"if (__builtin_expect({st} != EXEC_OK, 0)) {{ {all_frees} return {st}; }}")
         tail_expr = tail_expr.replace(f"_buf_{p}[{ivar}]", vt)
     emitter._emit(f"{dst_ptr}[{ivar}] = (double)({tail_expr});")

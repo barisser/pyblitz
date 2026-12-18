@@ -5,7 +5,7 @@ Why this is 100% sound on standard GIL-enabled CPython (`#ifndef Py_GIL_DISABLED
      free-threaded builds (3.13t/3.14t), it compiles out cleanly and falls back
      to the sequential 4-way unrolled loop.
   2. On standard GIL-enabled CPython, the calling thread HOLDS THE GIL for the
-     entire duration of `_blitzpy_pool_run(...)` (NEVER calling
+     entire duration of `_pyblitz_pool_run(...)` (NEVER calling
      `Py_BEGIN_ALLOW_THREADS`). Because the GIL is held while waiting for
      workers to join, NO Python code on any other thread can run, resize or
      mutate the `PyList`, or modify any `PyFloatObject` refcount.
@@ -20,9 +20,9 @@ Why this is 100% sound on standard GIL-enabled CPython (`#ifndef Py_GIL_DISABLED
      `abort_flag = 1`, records `statuses[tid] = DEOPT_ELEMENT`, and exits.
      The main thread (still holding the GIL) falls back cleanly with ZERO
      partial mutation to the existing checked sequential path, which handles
-     mixed exact `int`s via `_blitzpy_unbox_f64_slow` or deopts cleanly to
+     mixed exact `int`s via `_pyblitz_unbox_f64_slow` or deopts cleanly to
      Tier 2/1/0.
-  5. If `_blitzpy_pool_run` returns 0 (`pthread_mutex_trylock` busy under
+  5. If `_pyblitz_pool_run` returns 0 (`pthread_mutex_trylock` busy under
      multi-threaded Python callers), the main thread falls back immediately to
      the sequential loop without blocking.
   6. Any `NaN`/`±Inf` in any element propagates through `partials[0..nt-1]` into
@@ -156,8 +156,8 @@ def try_emit_parallel_pylist_reduction(
         fl.append(f"    {ct} cap_{k};")
     fl.append("    int64_t stop;")
     fl.append("    _Atomic int abort_flag;")
-    fl.append("    _Alignas(64) double partials[BLITZPY_MAX_THREADS];")
-    fl.append("    ExecStatus statuses[BLITZPY_MAX_THREADS];")
+    fl.append("    _Alignas(64) double partials[PYBLITZ_MAX_THREADS];")
+    fl.append("    ExecStatus statuses[PYBLITZ_MAX_THREADS];")
     fl.append(f"}} {ctx_type};")
     fl.append("")
     fl.append(f"static void {tramp_fn}(void *_bp_vctx, int _bp_tid, int _bp_nt) {{")
@@ -263,7 +263,7 @@ def try_emit_parallel_pylist_reduction(
     emitter._emit(f"{pctx_var}.stop = {stop_tmp};")
     emitter._emit(f"atomic_init(&{pctx_var}.abort_flag, 0);")
     emitter._emit(
-        f"int {pnt_var} = _blitzpy_pool_run({tramp_fn}, &{pctx_var}, BLITZPY_MAX_THREADS);"
+        f"int {pnt_var} = _pyblitz_pool_run({tramp_fn}, &{pctx_var}, PYBLITZ_MAX_THREADS);"
     )
     emitter._emit(f"if ({pnt_var} > 0) {{")
     emitter.indent += 1
@@ -282,7 +282,7 @@ def try_emit_parallel_pylist_reduction(
     emitter._emit("}")
     emitter._emit(f"if (__builtin_expect({pok_var}, 1)) {{")
     emitter.indent += 1
-    emitter._emit("BLITZPY_STAT_INC(_stat_parallel_hits);")
+    emitter._emit("PYBLITZ_STAT_INC(_stat_parallel_hits);")
     emitter._emit(f"{acc} += {psum_var};")
     emitter._emit(f"{par_done_var} = 1;")
     emitter.indent -= 1
@@ -296,13 +296,13 @@ def try_emit_parallel_pylist_reduction(
 
 
 def emit_par_pylist_online_lse_helper() -> str:
-    """Return file-scope C helper `_blitzpy_par_online_max_exp_pylist_f64` for parallel GIL-held `log_sum_exp`.
+    """Return file-scope C helper `_pyblitz_par_online_max_exp_pylist_f64` for parallel GIL-held `log_sum_exp`.
 
     Must be emitted AFTER `opt_simd_math.EMIT_C_HELPERS` and `opt_parallel.emit_spin_pool_runtime()`
     (e.g. via `emitter.hoisted_file_code` right before `_tier3_kernel`).
 
-    Signature matches `_blitzpy_fast_online_max_exp_pylist_f64`:
-        `ExecStatus _blitzpy_par_online_max_exp_pylist_f64(PyObject *list_obj, Py_ssize_t n, double *out_m, double *out_s)`
+    Signature matches `_pyblitz_fast_online_max_exp_pylist_f64`:
+        `ExecStatus _pyblitz_par_online_max_exp_pylist_f64(PyObject *list_obj, Py_ssize_t n, double *out_m, double *out_s)`
     """
     return f"""
 #ifndef Py_GIL_DISABLED
@@ -310,9 +310,9 @@ typedef struct {{
     PyObject *const *items;
     Py_ssize_t n;
     _Atomic int abort_flag;
-    _Alignas(64) double partial_m[BLITZPY_MAX_THREADS];
-    double partial_s[BLITZPY_MAX_THREADS];
-    ExecStatus statuses[BLITZPY_MAX_THREADS];
+    _Alignas(64) double partial_m[PYBLITZ_MAX_THREADS];
+    double partial_s[PYBLITZ_MAX_THREADS];
+    ExecStatus statuses[PYBLITZ_MAX_THREADS];
 }} _ParPyListLseCtx;
 
 static void _par_pylist_lse_tramp(void *_bp_vctx, int _bp_tid, int _bp_nt) {{
@@ -355,8 +355,8 @@ static void _par_pylist_lse_tramp(void *_bp_vctx, int _bp_tid, int _bp_nt) {{
         return;
     }}
     double s = ((m - bmin) <= 708.0)
-        ? _blitzpy_fast_exp_sum_unchecked_f64(blk, seed_n, -m)
-        : _blitzpy_fast_exp_sum_f64(blk, 0, seed_n, -m);
+        ? _pyblitz_fast_exp_sum_unchecked_f64(blk, seed_n, -m)
+        : _pyblitz_fast_exp_sum_f64(blk, 0, seed_n, -m);
 
     Py_ssize_t i = cs + seed_n;
     const Py_ssize_t npf = (ce - cs > 19) ? (ce - 19) : cs;
@@ -388,8 +388,8 @@ static void _par_pylist_lse_tramp(void *_bp_vctx, int _bp_tid, int _bp_nt) {{
         double qmax = vmaxvq_f64(vmaxq_f64(a, b));
         double qmin = vminvq_f64(vminq_f64(a, b));
         if (__builtin_expect((qmax <= m) & (qmin >= m_lo), 1)) {{
-            acc0 = vaddq_f64(acc0, _blitzpy_vexp_unchecked_f64x2(vsubq_f64(a, vm)));
-            acc1 = vaddq_f64(acc1, _blitzpy_vexp_unchecked_f64x2(vsubq_f64(b, vm)));
+            acc0 = vaddq_f64(acc0, _pyblitz_vexp_unchecked_f64x2(vsubq_f64(a, vm)));
+            acc1 = vaddq_f64(acc1, _pyblitz_vexp_unchecked_f64x2(vsubq_f64(b, vm)));
         }} else {{
             if (__builtin_expect(!isfinite(qmax) || !isfinite(qmin), 0)) {{
                 atomic_store_explicit(&c->abort_flag, 1, memory_order_relaxed);
@@ -397,17 +397,17 @@ static void _par_pylist_lse_tramp(void *_bp_vctx, int _bp_tid, int _bp_nt) {{
                 return;
             }}
             if (qmax > m) {{
-                s = (s + vaddvq_f64(vaddq_f64(acc0, acc1))) * _blitzpy_fast_exp(m - qmax);
+                s = (s + vaddvq_f64(vaddq_f64(acc0, acc1))) * _pyblitz_fast_exp(m - qmax);
                 acc0 = vdupq_n_f64(0.0);
                 acc1 = vdupq_n_f64(0.0);
                 m = qmax;
                 vm = vdupq_n_f64(m);
                 m_lo = m - 708.0;
             }}
-            s += _blitzpy_fast_exp(PyFloat_AS_DOUBLE(o0) - m)
-               + _blitzpy_fast_exp(PyFloat_AS_DOUBLE(o1) - m)
-               + _blitzpy_fast_exp(PyFloat_AS_DOUBLE(o2) - m)
-               + _blitzpy_fast_exp(PyFloat_AS_DOUBLE(o3) - m);
+            s += _pyblitz_fast_exp(PyFloat_AS_DOUBLE(o0) - m)
+               + _pyblitz_fast_exp(PyFloat_AS_DOUBLE(o1) - m)
+               + _pyblitz_fast_exp(PyFloat_AS_DOUBLE(o2) - m)
+               + _pyblitz_fast_exp(PyFloat_AS_DOUBLE(o3) - m);
         }}
     }}
     s += vaddvq_f64(vaddq_f64(acc0, acc1));
@@ -434,10 +434,10 @@ static void _par_pylist_lse_tramp(void *_bp_vctx, int _bp_tid, int _bp_nt) {{
         double v2 = PyFloat_AS_DOUBLE(o2), v3 = PyFloat_AS_DOUBLE(o3);
         if (__builtin_expect((v0 <= m) & (v1 <= m) & (v2 <= m) & (v3 <= m) &
                              (v0 >= m_lo) & (v1 >= m_lo) & (v2 >= m_lo) & (v3 >= m_lo), 1)) {{
-            s0 += _blitzpy_fast_exp_unchecked(v0 - m);
-            s1 += _blitzpy_fast_exp_unchecked(v1 - m);
-            s2 += _blitzpy_fast_exp_unchecked(v2 - m);
-            s3 += _blitzpy_fast_exp_unchecked(v3 - m);
+            s0 += _pyblitz_fast_exp_unchecked(v0 - m);
+            s1 += _pyblitz_fast_exp_unchecked(v1 - m);
+            s2 += _pyblitz_fast_exp_unchecked(v2 - m);
+            s3 += _pyblitz_fast_exp_unchecked(v3 - m);
         }} else {{
             double qmax = v0;
             if (v1 > qmax || v1 != v1) qmax = v1;
@@ -449,13 +449,13 @@ static void _par_pylist_lse_tramp(void *_bp_vctx, int _bp_tid, int _bp_nt) {{
                 return;
             }}
             if (qmax > m) {{
-                s = (s + (s0 + s1) + (s2 + s3)) * _blitzpy_fast_exp(m - qmax);
+                s = (s + (s0 + s1) + (s2 + s3)) * _pyblitz_fast_exp(m - qmax);
                 s0 = s1 = s2 = s3 = 0.0;
                 m = qmax;
                 m_lo = m - 708.0;
             }}
-            s += _blitzpy_fast_exp(v0 - m) + _blitzpy_fast_exp(v1 - m)
-               + _blitzpy_fast_exp(v2 - m) + _blitzpy_fast_exp(v3 - m);
+            s += _pyblitz_fast_exp(v0 - m) + _pyblitz_fast_exp(v1 - m)
+               + _pyblitz_fast_exp(v2 - m) + _pyblitz_fast_exp(v3 - m);
         }}
     }}
     s += (s0 + s1) + (s2 + s3);
@@ -474,10 +474,10 @@ static void _par_pylist_lse_tramp(void *_bp_vctx, int _bp_tid, int _bp_nt) {{
             return;
         }}
         if (v > m) {{
-            s = s * _blitzpy_fast_exp(m - v) + 1.0;
+            s = s * _pyblitz_fast_exp(m - v) + 1.0;
             m = v;
         }} else {{
-            s += _blitzpy_fast_exp(v - m);
+            s += _pyblitz_fast_exp(v - m);
         }}
     }}
     c->partial_m[_bp_tid] = m;
@@ -486,7 +486,7 @@ static void _par_pylist_lse_tramp(void *_bp_vctx, int _bp_tid, int _bp_nt) {{
 }}
 #endif /* !Py_GIL_DISABLED */
 
-static inline ExecStatus _blitzpy_par_online_max_exp_pylist_f64(
+static inline ExecStatus _pyblitz_par_online_max_exp_pylist_f64(
     PyObject *list_obj, Py_ssize_t n, double *out_m, double *out_s
 ) {{
     if (n <= 0) return DEOPT_LENGTH;
@@ -496,7 +496,7 @@ static inline ExecStatus _blitzpy_par_online_max_exp_pylist_f64(
         ctx.items = ((PyListObject *)list_obj)->ob_item;
         ctx.n = n;
         atomic_init(&ctx.abort_flag, 0);
-        int nt = _blitzpy_pool_run(_par_pylist_lse_tramp, &ctx, BLITZPY_MAX_THREADS);
+        int nt = _pyblitz_pool_run(_par_pylist_lse_tramp, &ctx, PYBLITZ_MAX_THREADS);
         if (nt > 0) {{
             int has_elem_deopt = 0;
             int has_num_deopt = 0;
@@ -507,7 +507,7 @@ static inline ExecStatus _blitzpy_par_online_max_exp_pylist_f64(
                 }}
             }}
             if (__builtin_expect(has_elem_deopt, 0)) {{
-                return _blitzpy_fast_online_max_exp_pylist_f64(list_obj, n, out_m, out_s);
+                return _pyblitz_fast_online_max_exp_pylist_f64(list_obj, n, out_m, out_s);
             }}
             if (__builtin_expect(has_num_deopt, 0)) {{
                 return DEOPT_NUMERIC;
@@ -524,28 +524,28 @@ static inline ExecStatus _blitzpy_par_online_max_exp_pylist_f64(
             double global_s = 0.0;
             for (int t = 0; t < nt; t++) {{
                 if (ctx.partial_s[t] == 0.0 && ctx.partial_m[t] == -INFINITY) continue;
-                global_s += ctx.partial_s[t] * _blitzpy_fast_exp(ctx.partial_m[t] - global_m);
+                global_s += ctx.partial_s[t] * _pyblitz_fast_exp(ctx.partial_m[t] - global_m);
             }}
             if (__builtin_expect(!found_any || !isfinite(global_m) || !isfinite(global_s), 0)) {{
                 return DEOPT_NUMERIC;
             }}
-            BLITZPY_STAT_INC(_stat_parallel_hits);
+            PYBLITZ_STAT_INC(_stat_parallel_hits);
             *out_m = global_m;
             *out_s = global_s;
             return EXEC_OK;
         }}
     }}
 #endif /* !Py_GIL_DISABLED */
-    return _blitzpy_fast_online_max_exp_pylist_f64(list_obj, n, out_m, out_s);
+    return _pyblitz_fast_online_max_exp_pylist_f64(list_obj, n, out_m, out_s);
 }}
 """
 
 
 def ensure_par_pylist_online_lse_helper(emitter: Any) -> bool:
-    """Idempotently register `_blitzpy_par_online_max_exp_pylist_f64` on `emitter.hoisted_file_code`."""
+    """Idempotently register `_pyblitz_par_online_max_exp_pylist_f64` on `emitter.hoisted_file_code`."""
     if not hasattr(emitter, "hoisted_file_code"):
         return False
-    marker = "_blitzpy_par_online_max_exp_pylist_f64("
+    marker = "_pyblitz_par_online_max_exp_pylist_f64("
     if not any(marker in chunk for chunk in emitter.hoisted_file_code):
         emitter.hoisted_file_code.append(emit_par_pylist_online_lse_helper())
     return True

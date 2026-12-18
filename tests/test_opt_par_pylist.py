@@ -1,4 +1,4 @@
-"""Exhaustive soundness, trap, concurrency, and portability tests for `blitzpy.opt_par_pylist`.
+"""Exhaustive soundness, trap, concurrency, and portability tests for `pyblitz.opt_par_pylist`.
 
 Covers:
   1. GIL-held read-only multi-core `PyList[float]` reductions (`dot_product` and 1..4-list
@@ -6,7 +6,7 @@ Covers:
      across boundary sizes 0, 1, 3, 17, 16383, 16384, 16385, 50_000, 100_000.
   2. Exact threshold verification (`parallel_hits == 0` for `< 16384`, `>= 1` for `>= 16384`).
   3. Mixed `list[float | int]` at index 0, middle, and N-1 (clean parallel abort -> sequential
-     `_blitzpy_unbox_f64_slow` computes exact result in Tier 3).
+     `_pyblitz_unbox_f64_slow` computes exact result in Tier 3).
   4. Adversarial traps at index 0, middle, and N-1 on parallel sizes (`N = 20_000`):
      `WeirdFloat`, `"trap"`, `None`, `NaN`, `+Inf`, `-Inf`, `2**80` bigint, and mismatched
      lengths (`len(b) < len(a)` -> `IndexError`).
@@ -31,8 +31,8 @@ import sysconfig
 import tempfile
 import unittest
 
-from blitzpy import SpeculativeCompiler, opt_par_pylist, opt_parallel, opt_simd_math
-from blitzpy.workloads import WeirdFloat
+from pyblitz import SpeculativeCompiler, opt_par_pylist, opt_parallel, opt_simd_math
+from pyblitz.workloads import WeirdFloat
 from benchmarks.pyperf_suite import dot_product, log_sum_exp
 
 
@@ -101,7 +101,7 @@ class TestParBoxedListReductions(unittest.TestCase):
         src = self.dot_art.c_source
         self.assertIn("#ifndef Py_GIL_DISABLED", src)
         self.assertIn("_par_pylist_tramp_", src)
-        self.assertIn("_blitzpy_pool_run(_par_pylist_tramp_", src)
+        self.assertIn("_pyblitz_pool_run(_par_pylist_tramp_", src)
         # Ensure _tier3_kernel does NOT release the GIL around boxed PyList parallel execution
         k_start = src.index("static ExecStatus _tier3_kernel(")
         k_end = src.index("static ExecStatus _tier3_simd_kernel(", k_start)
@@ -312,10 +312,10 @@ class TestParBoxedOnlineLseHelper(unittest.TestCase):
 #include <stdatomic.h>
 #include <unistd.h>
 
-#define BLITZPY_MAX_THREADS {opt_parallel.BLITZPY_MAX_THREADS}
-#define BLITZPY_STAT_INC(v) atomic_fetch_add_explicit(&(v), (uint64_t)1, memory_order_relaxed)
-#define BLITZPY_STAT_LOAD(v) atomic_load_explicit(&(v), memory_order_relaxed)
-#define BLITZPY_STAT_ZERO(v) atomic_store_explicit(&(v), (uint64_t)0, memory_order_relaxed)
+#define PYBLITZ_MAX_THREADS {opt_parallel.PYBLITZ_MAX_THREADS}
+#define PYBLITZ_STAT_INC(v) atomic_fetch_add_explicit(&(v), (uint64_t)1, memory_order_relaxed)
+#define PYBLITZ_STAT_LOAD(v) atomic_load_explicit(&(v), memory_order_relaxed)
+#define PYBLITZ_STAT_ZERO(v) atomic_store_explicit(&(v), (uint64_t)0, memory_order_relaxed)
 
 typedef enum {{
     EXEC_OK = 0,
@@ -344,11 +344,11 @@ static PyObject *run_lse(PyObject *self, PyObject *arg) {{
         return Py_BuildValue("(id)", (int)EXEC_OK, 0.0);
     }}
     double m = 0.0, s = 0.0;
-    ExecStatus st = _blitzpy_par_online_max_exp_pylist_f64(arg, n, &m, &s);
+    ExecStatus st = _pyblitz_par_online_max_exp_pylist_f64(arg, n, &m, &s);
     if (st != EXEC_OK) {{
         return Py_BuildValue("(iO)", (int)st, Py_None);
     }}
-    double out = m + _blitzpy_fast_log(s);
+    double out = m + _pyblitz_fast_log(s);
     if (!isfinite(out)) {{
         return Py_BuildValue("(iO)", (int)DEOPT_NUMERIC, Py_None);
     }}
@@ -357,13 +357,13 @@ static PyObject *run_lse(PyObject *self, PyObject *arg) {{
 
 static PyObject *reset_hits(PyObject *self, PyObject *Py_UNUSED(ign)) {{
     (void)self;
-    BLITZPY_STAT_ZERO(_stat_parallel_hits);
+    PYBLITZ_STAT_ZERO(_stat_parallel_hits);
     Py_RETURN_NONE;
 }}
 
 static PyObject *get_hits(PyObject *self, PyObject *Py_UNUSED(ign)) {{
     (void)self;
-    return PyLong_FromUnsignedLongLong(BLITZPY_STAT_LOAD(_stat_parallel_hits));
+    return PyLong_FromUnsignedLongLong(PYBLITZ_STAT_LOAD(_stat_parallel_hits));
 }}
 
 static PyMethodDef methods[] = {{

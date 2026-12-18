@@ -684,7 +684,7 @@ def _apply_llm_response_with_safety_vetoes(
     trust_elide_entry_gates: bool,
     metrics: PlannerCallMetrics,
 ) -> CompilationPlan:
-    """Convert raw LLM JSON output into a CompilationPlan while enforcing BlitzPy's hard safety vetoes."""
+    """Convert raw LLM JSON output into a CompilationPlan while enforcing PyBlitz's hard safety vetoes."""
     raw_decision = str(parsed.get("compile_decision", "keep_python")).strip().lower()
     try:
         confidence = float(parsed.get("confidence", facts.static_confidence))

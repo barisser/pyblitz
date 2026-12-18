@@ -20,11 +20,11 @@ import tempfile
 import unittest
 
 from benchmarks.pyperf_suite import monte_carlo_pi_lcg, sum_squares_range
-from blitzpy import SpeculativeCompiler
-from blitzpy.models import GatePolicy
-from blitzpy.static_analyzer import analyze_function
-from blitzpy.verifier import TestCase
-from blitzpy.workloads import (
+from pyblitz import SpeculativeCompiler
+from pyblitz.models import GatePolicy
+from pyblitz.static_analyzer import analyze_function
+from pyblitz.verifier import TestCase
+from pyblitz.workloads import (
     WeirdFloat,
     WeirdInt,
     dot_product,

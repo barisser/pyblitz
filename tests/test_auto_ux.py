@@ -1,15 +1,15 @@
-"""Comprehensive tests for blitzpy's dead-simple automatic acceleration UX.
+"""Comprehensive tests for pyblitz's dead-simple automatic acceleration UX.
 
 Covers:
-  - `import blitzpy.auto` one-line zero-config magic (functions defined AFTER & BEFORE import)
+  - `import pyblitz.auto` one-line zero-config magic (functions defined AFTER & BEFORE import)
   - Imported user module acceleration via PEP 451 `sys.meta_path` hook (lazy & eager, include/exclude)
-  - `blitzpy.accelerate()` on function, module, module name, and caller module (`target=None`)
-  - `@blitzpy.jit` and `@blitzpy.jit(lazy=True)`
-  - `blitzpy.status()` and `blitzpy.stats()` (active tiers, hit counters, trap deopt soundness)
-  - `blitzpy.disable()` clean restoration of globals, `sys.meta_path`, and `sys.monitoring`
-  - `BLITZPY_DISABLE_NATIVE=1` kill-switch & `BLITZPY_AUTO_VERBOSE=1` logging
+  - `pyblitz.accelerate()` on function, module, module name, and caller module (`target=None`)
+  - `@pyblitz.jit` and `@pyblitz.jit(lazy=True)`
+  - `pyblitz.status()` and `pyblitz.stats()` (active tiers, hit counters, trap deopt soundness)
+  - `pyblitz.disable()` clean restoration of globals, `sys.meta_path`, and `sys.monitoring`
+  - `PYBLITZ_DISABLE_NATIVE=1` kill-switch & `PYBLITZ_AUTO_VERBOSE=1` logging
   - Safety invariants: dynamic hazards, stdlib exclusion, non-clobbering of `sys.monitoring`,
-    `import blitzpy` non-interference, and multi-threaded lazy compilation safety
+    `import pyblitz` non-interference, and multi-threaded lazy compilation safety
 """
 
 from __future__ import annotations
@@ -25,9 +25,9 @@ import textwrap
 import threading
 import unittest
 
-import blitzpy
-from blitzpy.decorator import SpecCompiledWrapper
-from blitzpy.workloads import WeirdInt
+import pyblitz
+from pyblitz.decorator import SpecCompiledWrapper
+from pyblitz.workloads import WeirdInt
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -40,7 +40,7 @@ def _run_subprocess_script(
     extra_modules: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Write a temporary Python script (+ optional sibling modules) and run it cleanly."""
-    with tempfile.TemporaryDirectory(prefix="blitzpy_auto_test_") as tmpdir:
+    with tempfile.TemporaryDirectory(prefix="pyblitz_auto_test_") as tmpdir:
         tmp_path = Path(tmpdir)
         cache_dir = tmp_path / ".cache"
         if extra_modules:
@@ -57,10 +57,10 @@ def _run_subprocess_script(
         if env.get("PYTHONPATH"):
             py_path_entries.append(env["PYTHONPATH"])
         env["PYTHONPATH"] = os.pathsep.join(py_path_entries)
-        env["BLITZPY_CACHE_DIR"] = str(cache_dir)
+        env["PYBLITZ_CACHE_DIR"] = str(cache_dir)
         # Ensure kill-switch is not accidentally inherited unless explicitly requested
-        env.pop("BLITZPY_DISABLE_NATIVE", None)
-        env.pop("BLITZPY_AUTO_VERBOSE", None)
+        env.pop("PYBLITZ_DISABLE_NATIVE", None)
+        env.pop("PYBLITZ_AUTO_VERBOSE", None)
         if extra_env:
             env.update(extra_env)
 
@@ -93,15 +93,15 @@ def _sample_dynamic_hazard(expr):
 
 class TestAutoUX(unittest.TestCase):
     def setUp(self) -> None:
-        self._tmpdir = tempfile.TemporaryDirectory(prefix="blitzpy_auto_unit_")
+        self._tmpdir = tempfile.TemporaryDirectory(prefix="pyblitz_auto_unit_")
         self.tmp_path = Path(self._tmpdir.name)
         self.cache_dir = self.tmp_path / ".cache"
         self._added_sys_path: str | None = None
         self._imported_temp_mods: list[str] = []
-        blitzpy.disable()
+        pyblitz.disable()
 
     def tearDown(self) -> None:
-        blitzpy.disable()
+        pyblitz.disable()
         for mod_name in self._imported_temp_mods:
             sys.modules.pop(mod_name, None)
         if self._added_sys_path is not None and self._added_sys_path in sys.path:
@@ -120,14 +120,14 @@ class TestAutoUX(unittest.TestCase):
         return mod_path
 
     # ------------------------------------------------------------------
-    # 1. `import blitzpy.auto` in subprocess (functions defined AFTER import)
+    # 1. `import pyblitz.auto` in subprocess (functions defined AFTER import)
     # ------------------------------------------------------------------
 
     def test_magic_import_accelerates_functions_defined_after_import(self) -> None:
         script = """
         import json
-        import blitzpy.auto
-        import blitzpy
+        import pyblitz.auto
+        import pyblitz
 
         def helper_sq(x):
             return x * x
@@ -161,8 +161,8 @@ class TestAutoUX(unittest.TestCase):
 
         # Trap soundness: overflow bigint and WeirdInt must produce exact Python result!
         big_ok = sum_ints(10)
-        st = blitzpy.status()
-        stats = blitzpy.stats()
+        st = pyblitz.status()
+        stats = pyblitz.stats()
         print(json.dumps({
             "r1": r1, "r2": r2, "r3": r3,
             "i1": i1, "i2": i2, "d1": d1, "big_ok": big_ok,
@@ -213,13 +213,13 @@ class TestAutoUX(unittest.TestCase):
                 total += a[i] * b[i]
             return total
 
-        import blitzpy.auto
-        import blitzpy
+        import pyblitz.auto
+        import pyblitz
 
-        st_before_call = blitzpy.status()
+        st_before_call = pyblitz.status()
         res = dot([1.0, 2.0, 3.0], [4.0, 5.0, 6.0])
-        st_after_call = blitzpy.status()
-        stats = blitzpy.stats()
+        st_after_call = pyblitz.status()
+        stats = pyblitz.stats()
         print(json.dumps({
             "res": res,
             "before_status": st_before_call["functions"].get("__main__.dot", {}).get("status"),
@@ -238,17 +238,17 @@ class TestAutoUX(unittest.TestCase):
             data["dot_stats"]["tier3_hits"] + data["dot_stats"]["tier2_hits"], 1
         )
 
-    def test_import_blitzpy_does_not_auto_enable_until_auto_imported(self) -> None:
+    def test_import_pyblitz_does_not_auto_enable_until_auto_imported(self) -> None:
         script = """
         import json
         import sys
-        import blitzpy
+        import pyblitz
 
-        has_auto_before = "blitzpy.auto" in sys.modules
-        st_before = blitzpy.status()
+        has_auto_before = "pyblitz.auto" in sys.modules
+        st_before = pyblitz.status()
 
-        import blitzpy.auto
-        st_after = blitzpy.status()
+        import pyblitz.auto
+        st_after = pyblitz.status()
 
         print(json.dumps({
             "has_auto_before": has_auto_before,
@@ -287,11 +287,11 @@ class TestAutoUX(unittest.TestCase):
             """,
         )
 
-        blitzpy.enable(include=["ux_user_math_lazy"], lazy=True, cache_dir=self.cache_dir)
+        pyblitz.enable(include=["ux_user_math_lazy"], lazy=True, cache_dir=self.cache_dir)
         mod = importlib.import_module("ux_user_math_lazy")
 
         # Before first call: lazily wrapped, unsafe_eval untouched
-        st0 = blitzpy.status()
+        st0 = pyblitz.status()
         self.assertTrue(st0["enabled"])
         self.assertTrue(st0["meta_path_installed"])
         self.assertEqual(st0["functions"]["ux_user_math_lazy.sum_cubes"]["status"], "lazy_pending")
@@ -313,16 +313,16 @@ class TestAutoUX(unittest.TestCase):
         # Unsafe function works untouched
         self.assertEqual(mod.unsafe_eval("6 * 7"), 42)
 
-        stats = blitzpy.stats()
+        stats = pyblitz.stats()
         sc_stats = stats["ux_user_math_lazy.sum_cubes"]
         self.assertGreaterEqual(sc_stats["tier3_hits"] + sc_stats["tier2_hits"], 2)
 
         # disable() MUST restore exact original Python function & remove hooks!
-        tid_before = blitzpy.status()["monitoring_tool_id"]
-        blitzpy.disable()
+        tid_before = pyblitz.status()["monitoring_tool_id"]
+        pyblitz.disable()
 
         self.assertIs(mod.sum_cubes, orig_sum_cubes)
-        st_after = blitzpy.status()
+        st_after = pyblitz.status()
         self.assertFalse(st_after["enabled"])
         self.assertFalse(st_after["meta_path_installed"])
         self.assertFalse(st_after["monitoring_active"])
@@ -352,7 +352,7 @@ class TestAutoUX(unittest.TestCase):
             """,
         )
 
-        blitzpy.enable(
+        pyblitz.enable(
             include=["ux_pkg_*"],
             exclude=["ux_pkg_skip"],
             lazy=False,
@@ -363,7 +363,7 @@ class TestAutoUX(unittest.TestCase):
         # Also import a stdlib module to verify stdlib is never touched
         importlib.import_module("colorsys")
 
-        st = blitzpy.status()
+        st = pyblitz.status()
         self.assertIn("ux_pkg_fast.add_scaled", st["functions"])
         self.assertEqual(st["functions"]["ux_pkg_fast.add_scaled"]["status"], "compiled")
         self.assertNotIn("ux_pkg_skip.add_scaled_skip", st["functions"])
@@ -372,42 +372,42 @@ class TestAutoUX(unittest.TestCase):
         self.assertAlmostEqual(fast_mod.add_scaled([1.0, 2.0, 3.0], 2.5), 15.0)
         self.assertAlmostEqual(skip_mod.add_scaled_skip([1.0, 2.0, 3.0], 2.5), 15.0)
         self.assertGreaterEqual(
-            blitzpy.stats()["ux_pkg_fast.add_scaled"]["tier3_hits"]
-            + blitzpy.stats()["ux_pkg_fast.add_scaled"]["tier2_hits"],
+            pyblitz.stats()["ux_pkg_fast.add_scaled"]["tier3_hits"]
+            + pyblitz.stats()["ux_pkg_fast.add_scaled"]["tier2_hits"],
             1,
         )
 
     # ------------------------------------------------------------------
-    # 3. blitzpy.accelerate() in all 3 modes
+    # 3. pyblitz.accelerate() in all 3 modes
     # ------------------------------------------------------------------
 
     def test_accelerate_single_function_eager_lazy_and_hazard(self) -> None:
-        fast_dot = blitzpy.accelerate(_sample_dot, cache_dir=self.cache_dir)
+        fast_dot = pyblitz.accelerate(_sample_dot, cache_dir=self.cache_dir)
         self.assertIsNot(fast_dot, _sample_dot)
         self.assertAlmostEqual(fast_dot([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]), 32.0)
 
         # Idempotent when passed an already-accelerated native callable
-        self.assertIs(blitzpy.accelerate(fast_dot, cache_dir=self.cache_dir), fast_dot)
+        self.assertIs(pyblitz.accelerate(fast_dot, cache_dir=self.cache_dir), fast_dot)
 
         # Trap soundness on WeirdInt / overflow with accelerated function
-        fast_sum_sq = blitzpy.accelerate(_sample_sum_squares, cache_dir=self.cache_dir)
+        fast_sum_sq = pyblitz.accelerate(_sample_sum_squares, cache_dir=self.cache_dir)
         self.assertEqual(fast_sum_sq(10), sum(i * i for i in range(10)))
         self.assertEqual(fast_sum_sq(WeirdInt(5)), sum(i * i for i in range(5)))
 
         # Lazy mode returns a SpecCompiledWrapper
-        lazy_dot = blitzpy.accelerate(_sample_dot, lazy=True, cache_dir=self.cache_dir)
+        lazy_dot = pyblitz.accelerate(_sample_dot, lazy=True, cache_dir=self.cache_dir)
         self.assertIsInstance(lazy_dot, SpecCompiledWrapper)
         self.assertAlmostEqual(lazy_dot([2.0, 3.0], [5.0, 7.0]), 31.0)
         self.assertGreaterEqual(lazy_dot.stats()["tier3_hits"] + lazy_dot.stats()["tier2_hits"], 1)
 
         # Hazard function returns original untouched without raising
-        safe_hazard = blitzpy.accelerate(_sample_dynamic_hazard, cache_dir=self.cache_dir)
+        safe_hazard = pyblitz.accelerate(_sample_dynamic_hazard, cache_dir=self.cache_dir)
         self.assertIs(safe_hazard, _sample_dynamic_hazard)
         self.assertEqual(safe_hazard("10 + 5"), 15)
 
         # Invalid target raises TypeError
         with self.assertRaises(TypeError):
-            blitzpy.accelerate(12345)
+            pyblitz.accelerate(12345)
 
     def test_accelerate_module_and_module_name(self) -> None:
         self._write_temp_module(
@@ -429,7 +429,7 @@ class TestAutoUX(unittest.TestCase):
         mod = importlib.import_module("ux_explicit_mod")
         orig_fn = mod.sum_doubled
 
-        summary = blitzpy.accelerate(mod, cache_dir=self.cache_dir)
+        summary = pyblitz.accelerate(mod, cache_dir=self.cache_dir)
         self.assertEqual(summary["module"], "ux_explicit_mod")
         self.assertFalse(summary["disabled"])
         self.assertIn("sum_doubled", summary["compiled"])
@@ -438,17 +438,17 @@ class TestAutoUX(unittest.TestCase):
         self.assertAlmostEqual(mod.sum_doubled([1.5, 2.5]), 8.0)
 
         # Also works when passing module name as str
-        summary2 = blitzpy.accelerate("ux_explicit_mod", cache_dir=self.cache_dir)
+        summary2 = pyblitz.accelerate("ux_explicit_mod", cache_dir=self.cache_dir)
         self.assertIn("sum_doubled", summary2["accelerated"])
 
         # disable() restores module globals even for explicit accelerate(mod)
-        blitzpy.disable()
+        pyblitz.disable()
         self.assertIs(mod.sum_doubled, orig_fn)
 
     def test_accelerate_caller_module_target_none(self) -> None:
         script = """
         import json
-        import blitzpy
+        import pyblitz
 
         def helper(x):
             return x * 2.0
@@ -463,11 +463,11 @@ class TestAutoUX(unittest.TestCase):
             return eval(s)
 
         orig_compute = compute
-        summary = blitzpy.accelerate()
+        summary = pyblitz.accelerate()
         res = compute([1.0, 2.0, 3.0, 4.0])
         is_swapped = compute is not orig_compute
-        stats = blitzpy.stats()
-        blitzpy.disable()
+        stats = pyblitz.stats()
+        pyblitz.disable()
         is_restored = compute is orig_compute
 
         print(json.dumps({
@@ -490,25 +490,25 @@ class TestAutoUX(unittest.TestCase):
         self.assertGreaterEqual(c_stats["tier3_hits"] + c_stats["tier2_hits"], 1)
 
     # ------------------------------------------------------------------
-    # 4. @blitzpy.jit decorator alias
+    # 4. @pyblitz.jit decorator alias
     # ------------------------------------------------------------------
 
     def test_jit_decorator_bare_and_lazy(self) -> None:
-        @blitzpy.jit(cache_dir=self.cache_dir)
+        @pyblitz.jit(cache_dir=self.cache_dir)
         def jit_dot(a, b):
             total = 0.0
             for i in range(len(a)):
                 total += a[i] * b[i]
             return total
 
-        @blitzpy.jit(lazy=True, cache_dir=self.cache_dir)
+        @pyblitz.jit(lazy=True, cache_dir=self.cache_dir)
         def jit_sum_sq(n):
             total = 0
             for i in range(n):
                 total += i * i
             return total
 
-        @blitzpy.jit
+        @pyblitz.jit
         def jit_bare(x):
             return x * x + 1
 
@@ -526,14 +526,14 @@ class TestAutoUX(unittest.TestCase):
         self.assertGreaterEqual(jit_bare.stats()["tier3_hits"] + jit_bare.stats()["tier2_hits"], 1)
 
     # ------------------------------------------------------------------
-    # 5. Kill-switch (BLITZPY_DISABLE_NATIVE=1) & Verbose logging
+    # 5. Kill-switch (PYBLITZ_DISABLE_NATIVE=1) & Verbose logging
     # ------------------------------------------------------------------
 
     def test_disable_native_env_killswitch(self) -> None:
         script = """
         import json
-        import blitzpy.auto
-        import blitzpy
+        import pyblitz.auto
+        import pyblitz
 
         def compute(n):
             total = 0
@@ -542,10 +542,10 @@ class TestAutoUX(unittest.TestCase):
             return total
 
         orig = compute
-        acc_fn = blitzpy.accelerate(compute)
-        acc_mod = blitzpy.accelerate()
+        acc_fn = pyblitz.accelerate(compute)
+        acc_mod = pyblitz.accelerate()
         res = compute(20)
-        st = blitzpy.status()
+        st = pyblitz.status()
         print(json.dumps({
             "res": res,
             "same_fn": acc_fn is orig,
@@ -557,7 +557,7 @@ class TestAutoUX(unittest.TestCase):
             "monitoring_active": st["monitoring_active"],
         }))
         """
-        proc = _run_subprocess_script(script, extra_env={"BLITZPY_DISABLE_NATIVE": "1"})
+        proc = _run_subprocess_script(script, extra_env={"PYBLITZ_DISABLE_NATIVE": "1"})
         self.assertEqual(proc.returncode, 0, f"STDERR:\n{proc.stderr}\nSTDOUT:\n{proc.stdout}")
         data = json.loads(proc.stdout)
         self.assertEqual(data["res"], sum(i * i for i in range(20)))
@@ -571,7 +571,7 @@ class TestAutoUX(unittest.TestCase):
 
     def test_verbose_env_logs_to_stderr_not_stdout(self) -> None:
         script = """
-        import blitzpy.auto
+        import pyblitz.auto
 
         def sum_vals(xs):
             total = 0.0
@@ -582,10 +582,10 @@ class TestAutoUX(unittest.TestCase):
         print(sum_vals([1.0, 2.0, 3.0]))
         print(sum_vals([4.0, 5.0]))
         """
-        proc = _run_subprocess_script(script, extra_env={"BLITZPY_AUTO_VERBOSE": "1"})
+        proc = _run_subprocess_script(script, extra_env={"PYBLITZ_AUTO_VERBOSE": "1"})
         self.assertEqual(proc.returncode, 0, f"STDERR:\n{proc.stderr}\nSTDOUT:\n{proc.stdout}")
         self.assertEqual(proc.stdout.strip().splitlines(), ["6.0", "9.0"])
-        self.assertIn("[blitzpy]", proc.stderr)
+        self.assertIn("[pyblitz]", proc.stderr)
 
     # ------------------------------------------------------------------
     # 6. Safety: sys.monitoring tool coexistence, re-enable cycle, threads
@@ -598,12 +598,12 @@ class TestAutoUX(unittest.TestCase):
         opt_id = mon.OPTIMIZER_ID
         mon.use_tool_id(opt_id, "external_test_optimizer")
         try:
-            blitzpy.enable(include=["ux_never_matches"], cache_dir=self.cache_dir)
-            st = blitzpy.status()
+            pyblitz.enable(include=["ux_never_matches"], cache_dir=self.cache_dir)
+            st = pyblitz.status()
             self.assertEqual(mon.get_tool(opt_id), "external_test_optimizer")
             self.assertTrue(st["monitoring_active"])
             self.assertNotEqual(st["monitoring_tool_id"], opt_id)
-            blitzpy.disable()
+            pyblitz.disable()
             self.assertEqual(mon.get_tool(opt_id), "external_test_optimizer")
         finally:
             mon.free_tool_id(opt_id)
@@ -621,19 +621,19 @@ class TestAutoUX(unittest.TestCase):
         )
 
         # Cycle 1
-        blitzpy.enable(include=["ux_cycle_mod"], lazy=False, cache_dir=self.cache_dir)
+        pyblitz.enable(include=["ux_cycle_mod"], lazy=False, cache_dir=self.cache_dir)
         mod = importlib.import_module("ux_cycle_mod")
         self.assertAlmostEqual(mod.sq_sum([3.0, 4.0]), 25.0)
-        blitzpy.disable()
+        pyblitz.disable()
 
         # Cycle 2: re-import cleanly and verify re-enabling still accelerates
         sys.modules.pop("ux_cycle_mod", None)
-        blitzpy.enable(include=["ux_cycle_mod"], lazy=False, cache_dir=self.cache_dir)
+        pyblitz.enable(include=["ux_cycle_mod"], lazy=False, cache_dir=self.cache_dir)
         mod2 = importlib.import_module("ux_cycle_mod")
         self.assertAlmostEqual(mod2.sq_sum([5.0, 12.0]), 169.0)
         self.assertGreaterEqual(
-            blitzpy.stats()["ux_cycle_mod.sq_sum"]["tier3_hits"]
-            + blitzpy.stats()["ux_cycle_mod.sq_sum"]["tier2_hits"],
+            pyblitz.stats()["ux_cycle_mod.sq_sum"]["tier3_hits"]
+            + pyblitz.stats()["ux_cycle_mod.sq_sum"]["tier2_hits"],
             1,
         )
 
@@ -648,7 +648,7 @@ class TestAutoUX(unittest.TestCase):
                 return total
             """,
         )
-        blitzpy.enable(include=["ux_threaded_mod"], lazy=True, cache_dir=self.cache_dir)
+        pyblitz.enable(include=["ux_threaded_mod"], lazy=True, cache_dir=self.cache_dir)
         mod = importlib.import_module("ux_threaded_mod")
 
         xs = [float(i) for i in range(200)]
@@ -709,8 +709,8 @@ class TestAutoUX(unittest.TestCase):
         """
         script = """
         import json
-        import blitzpy.auto
-        import blitzpy
+        import pyblitz.auto
+        import pyblitz
         import user_lib
 
         class CustomInt(int):
@@ -738,8 +738,8 @@ class TestAutoUX(unittest.TestCase):
         closure_res = user_lib.make_closure(10)(5)
         method_res = user_lib.Calculator().square(6)
 
-        st = blitzpy.status()
-        stats = blitzpy.stats()
+        st = pyblitz.status()
+        stats = pyblitz.stats()
         print(json.dumps({
             "normal": normal,
             "big_ok": big_res == big_expected,
@@ -799,22 +799,22 @@ class TestAutoUX(unittest.TestCase):
             "status",
             "stats",
         }
-        exported = set(blitzpy.__all__)
+        exported = set(pyblitz.__all__)
         self.assertTrue(required_existing.issubset(exported))
         self.assertTrue(required_new.issubset(exported))
         for sym in required_existing | required_new:
-            self.assertTrue(hasattr(blitzpy, sym), f"Missing export blitzpy.{sym}")
-        self.assertIs(blitzpy.jit, blitzpy.spec_compile)
+            self.assertTrue(hasattr(pyblitz, sym), f"Missing export pyblitz.{sym}")
+        self.assertIs(pyblitz.jit, pyblitz.spec_compile)
 
-    def test_callable_blitzpy_auto_before_and_after_defs_subprocess(self) -> None:
+    def test_callable_pyblitz_auto_before_and_after_defs_subprocess(self) -> None:
         proc = _run_subprocess_script(
             """
             import json
-            import blitzpy
-            # Bare `import blitzpy` must remain side-effect-free until `blitzpy.auto()` is called
-            enabled_before = blitzpy.status()['enabled']
-            blitzpy.auto()
-            enabled_after = blitzpy.status()['enabled']
+            import pyblitz
+            # Bare `import pyblitz` must remain side-effect-free until `pyblitz.auto()` is called
+            enabled_before = pyblitz.status()['enabled']
+            pyblitz.auto()
+            enabled_after = pyblitz.status()['enabled']
 
             def dot_after(a, b):
                 total = 0.0
@@ -824,13 +824,13 @@ class TestAutoUX(unittest.TestCase):
 
             r1 = dot_after([1.0, 2.0, 3.0], [4.0, 5.0, 6.0])
             r2 = dot_after([1.0, 2.0, 3.0], [4.0, 5.0, 6.0])
-            st = blitzpy.stats().get('__main__.dot_after', {})
-            blitzpy.auto.reset_stats()
-            st_reset = blitzpy.stats().get('__main__.dot_after', {})
-            # Importing `blitzpy.auto` afterwards must still keep `blitzpy.auto()` callable
-            import blitzpy.auto
-            res_again = blitzpy.auto()
-            blitzpy.disable()
+            st = pyblitz.stats().get('__main__.dot_after', {})
+            pyblitz.auto.reset_stats()
+            st_reset = pyblitz.stats().get('__main__.dot_after', {})
+            # Importing `pyblitz.auto` afterwards must still keep `pyblitz.auto()` callable
+            import pyblitz.auto
+            res_again = pyblitz.auto()
+            pyblitz.disable()
             print(json.dumps({
                 'enabled_before': enabled_before,
                 'enabled_after': enabled_after,

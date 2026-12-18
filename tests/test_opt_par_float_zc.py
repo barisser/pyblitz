@@ -25,8 +25,8 @@ from benchmarks.pyperf_suite import (
     log_sum_exp,
     particle_kinetic_energy,
 )
-from blitzpy import PackedRecords, SpeculativeCompiler, opt_parallel, opt_simd_math
-from blitzpy.workloads import WeirdFloat, WeirdInt
+from pyblitz import PackedRecords, SpeculativeCompiler, opt_parallel, opt_simd_math
+from pyblitz.workloads import WeirdFloat, WeirdInt
 
 
 def _log_sum_exp_forward(xs):
@@ -77,16 +77,16 @@ class _BadLenRecords:
     """Fake PackedRecords with mismatched column lengths for DEOPT_LENGTH testing."""
 
     def __init__(self, cols: dict[str, array]) -> None:
-        self._blitzpy_soa_columns = cols
+        self._pyblitz_soa_columns = cols
         self._len = len(next(iter(cols.values())))
 
     def __len__(self) -> int:
         return self._len
 
     def __iter__(self):
-        keys = list(self._blitzpy_soa_columns.keys())
+        keys = list(self._pyblitz_soa_columns.keys())
         for i in range(self._len):
-            yield {k: self._blitzpy_soa_columns[k][i] for k in keys}
+            yield {k: self._pyblitz_soa_columns[k][i] for k in keys}
 
 
 class TestOptParFloatZc(unittest.TestCase):
@@ -456,28 +456,28 @@ class TestOptParFloatZc(unittest.TestCase):
             "#include <math.h>\n"
             "#include <pthread.h>\n"
             "#include <stdatomic.h>\n"
-            f"#define BLITZPY_MAX_THREADS {opt_parallel.BLITZPY_MAX_THREADS}\n"
+            f"#define PYBLITZ_MAX_THREADS {opt_parallel.PYBLITZ_MAX_THREADS}\n"
             "typedef enum { EXEC_OK = 0, DEOPT_TYPE = 1, DEOPT_OVERFLOW = 2, "
             "DEOPT_ELEMENT = 3, DEOPT_DICT_SHAPE = 4, DEOPT_LENGTH = 5, "
             "EXEC_PYERR = 6, DEOPT_NUMERIC = 7 } ExecStatus;\n"
             + opt_simd_math.EMIT_C_HELPERS
             + "\n"
             + opt_parallel.emit_spin_pool_runtime()
-            + "\nvoid _blitzpy_ref(void) {\n"
-            + "    (void)_blitzpy_fast_sin;\n"
-            + "    (void)_blitzpy_fast_cos;\n"
-            + "    (void)_blitzpy_fast_sincos;\n"
-            + "    (void)_blitzpy_fast_log;\n"
-            + "    (void)_blitzpy_fast_exp;\n"
-            + "    (void)_blitzpy_fast_exp_sum_f64;\n"
-            + "    (void)_blitzpy_fast_exp_sum_pylist_f64;\n"
-            + "    (void)_blitzpy_fast_minmax_f64;\n"
-            + "    (void)_blitzpy_fast_minmax_pylist_f64;\n"
-            + "    (void)_blitzpy_fast_online_max_exp_f64;\n"
-            + "    (void)_blitzpy_fast_online_max_exp_pylist_f64;\n"
-            + "    (void)_blitzpy_pool_run;\n"
-            + "    (void)_blitzpy_exp_sum_par_trampoline;\n"
-            + "    (void)_blitzpy_online_lse_par_trampoline;\n"
+            + "\nvoid _pyblitz_ref(void) {\n"
+            + "    (void)_pyblitz_fast_sin;\n"
+            + "    (void)_pyblitz_fast_cos;\n"
+            + "    (void)_pyblitz_fast_sincos;\n"
+            + "    (void)_pyblitz_fast_log;\n"
+            + "    (void)_pyblitz_fast_exp;\n"
+            + "    (void)_pyblitz_fast_exp_sum_f64;\n"
+            + "    (void)_pyblitz_fast_exp_sum_pylist_f64;\n"
+            + "    (void)_pyblitz_fast_minmax_f64;\n"
+            + "    (void)_pyblitz_fast_minmax_pylist_f64;\n"
+            + "    (void)_pyblitz_fast_online_max_exp_f64;\n"
+            + "    (void)_pyblitz_fast_online_max_exp_pylist_f64;\n"
+            + "    (void)_pyblitz_pool_run;\n"
+            + "    (void)_pyblitz_exp_sum_par_trampoline;\n"
+            + "    (void)_pyblitz_online_lse_par_trampoline;\n"
             + "}\n"
         )
         cfile = self.cache_dir / "combined_par_simd_check.c"

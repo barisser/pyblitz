@@ -1,12 +1,12 @@
 # AGENTS.md — Technical Handoff & Context for Future AI Agents
 
-This file gives future coding agents the architectural mental model, non-negotiable safety invariants, exact verification commands, and subtle gotchas of **`blitzpy`**.
+This file gives future coding agents the architectural mental model, non-negotiable safety invariants, exact verification commands, and subtle gotchas of **`pyblitz`**.
 
 ---
 
 ## 1. Core Thesis & Architecture
 
-`blitzpy` is an **AI-guided multi-tier speculative AOT compiler for Python** (pure Python stdlib + C11 / CPython C-API + `clang -O3`). Its central design principle is decoupling **untrusted AI optimization** from **runtime soundness**:
+`pyblitz` is an **AI-guided multi-tier speculative AOT compiler for Python** (pure Python stdlib + C11 / CPython C-API + `clang -O3`). Its central design principle is decoupling **untrusted AI optimization** from **runtime soundness**:
 
 ```text
 Python AST ──► static_analyzer.py (hard facts vs speculative clues)
@@ -35,11 +35,11 @@ Python AST ──► static_analyzer.py (hard facts vs speculative clues)
 6. **Honest evaluation labeling:** Never label simulated/offline calibration runs as `live`. Keep `provider_mode` strictly `"static"`, `"live"`, or `"simulated_calibration"`.
 7. **Thread & process safety:**
    - Every mutable C module global (`_stat_*`, `_tier*_enabled`, `_t*_cooldown`, `_canary_*`) MUST remain C11 `_Atomic` (`<stdatomic.h>`).
-   - Never decrement `_t*_cooldown` without CAS (`_blitzpy_try_consume_cooldown`).
-   - Keep `_par_spawned` tracking in `_blitzpy_pool_run` so failed `pthread_create` never deadlocks.
+   - Never decrement `_t*_cooldown` without CAS (`_pyblitz_try_consume_cooldown`).
+   - Keep `_par_spawned` tracking in `_pyblitz_pool_run` so failed `pthread_create` never deadlocks.
    - Keep `native_builder.py` cache writes behind `_cache_key_lock` + unique temp files + atomic `os.replace()`.
    - Do **not** declare `Py_MOD_GIL_NOT_USED` until container accesses are wrapped in `Py_BEGIN_CRITICAL_SECTION` and stress-tested under a real `3.13t`/`3.14t` free-threaded build.
-8. **Zero runtime dependencies & zero personal info:** Keep `blitzpy/` pure Python stdlib + C11. Never commit absolute user home paths (`/Users/...`), API keys, `.blitzpy_cache/`, `.bench_venv/`, or `dist/`.
+8. **Zero runtime dependencies & zero personal info:** Keep `pyblitz/` pure Python stdlib + C11. Never commit absolute user home paths (`/Users/...`), API keys, `.pyblitz_cache/`, `.bench_venv/`, or `dist/`.
 
 ---
 
@@ -49,26 +49,26 @@ Run all commands from the repository root:
 
 ```bash
 # 1. Mandatory every-improvement gate (54+ tests + 14-kernel soundness + 13 speed benchmarks):
-python3 -m blitzpy check
+python3 -m pyblitz check
 
 # 2. Fast soundness + speed check while iterating (~4s):
-python3 -m blitzpy check --skip-tests
+python3 -m pyblitz check --skip-tests
 
 # 3. Record new speed baseline after an intentional speedup:
-python3 -m blitzpy check --update-baseline
+python3 -m pyblitz check --update-baseline
 
 # 4. Run full unittest suite directly:
 python3 -m unittest discover -s tests -v
 
 # 5. Run individual benchmark suites:
-python3 -m blitzpy bench --rebuild
+python3 -m pyblitz bench --rebuild
 python3 -m benchmarks.pyperf_suite
 python3 -m benchmarks.llm_ablation
 .bench_venv/bin/python -m benchmarks.run_baselines   # if .bench_venv is installed
 
 # 6. Regenerate Markdown & LaTeX paper tables and verify LaTeX build:
 python3 paper/generate_tables.py --format both
-tectonic -X compile --outdir /tmp paper/blitzpy.tex && rm -f /tmp/blitzpy.pdf
+tectonic -X compile --outdir /tmp paper/pyblitz.tex && rm -f /tmp/pyblitz.pdf
 ```
 
 ---
@@ -79,7 +79,7 @@ tectonic -X compile --outdir /tmp paper/blitzpy.tex && rm -f /tmp/blitzpy.pdf
 - **macOS `/var` vs `/private/var`:** `tempfile.TemporaryDirectory()` returns `/var/folders/...`, while `Path.resolve()` returns `/private/var/folders/...`. Always `.resolve()` both sides in path equality tests.
 - **Boxed `list[float]` in-place mutation ceiling:** On CPython, `float` is immutable; mutating 10,000 list elements requires 10,000 `PyFloat_FromDouble` + 10,000 `Py_DECREF` calls (~75–90 µs). Do **not** overwrite `PyFloatObject.ob_fval` in place even when `Py_REFCNT == 1` — that violates CPython's immutability contract. Use writable `array('d')` for zero-copy speed (already faster than PyPy).
 - **1-arg functions use `METH_O`:** `c_codegen.py` emits `dispatch_call_o` (`METH_O`) for 1-parameter functions and `METH_FASTCALL` otherwise. Preserve Python's arity `TypeError` behavior.
-- **`impure_scale_in_place` oracle stability:** `tests/test_blitzpy.py` and `benchmarks/llm_ablation.py` expect `impure_scale_in_place` to remain under `GatePolicy.CONSERVATIVE_ONLY` (`active_tiers=[0, 1]`), with its atomic fast path living inside Tier 1. Do not change its `GatePolicy` without updating the oracle and re-running live LLM ablations.
+- **`impure_scale_in_place` oracle stability:** `tests/test_pyblitz.py` and `benchmarks/llm_ablation.py` expect `impure_scale_in_place` to remain under `GatePolicy.CONSERVATIVE_ONLY` (`active_tiers=[0, 1]`), with its atomic fast path living inside Tier 1. Do not change its `GatePolicy` without updating the oracle and re-running live LLM ablations.
 - **Local Ollama in proxied environments:** If HTTP `localhost:11434` is blocked by a proxy, `LiveLLMPlanner` falls back to `ollama run --format json --hidethinking --think=false` via subprocess.
 - **Parallel threshold calibration:** On macOS arm64, waking 7 `pthread` workers via `pthread_cond_broadcast` costs ~20–25 µs. Keep `threshold = 512` for `loop_depth >= 2` and `131072` for `loop_depth == 1` so small loops stay single-threaded and beat 1T Hand-C without wakeup overhead.
 - **`baselines` isolated venv (`.bench_venv`):** Numba wheels may lag bleeding-edge Python (e.g., 3.14); `.bench_venv` typically uses Python 3.12 (`uv venv --python 3.12 .bench_venv`) with `cython`, `mypy`, `numba`, `numpy`, plus `pypy` via `uv python find pypy-3.11`. Always redact `$HOME` before committing any new `results_baselines.json`.

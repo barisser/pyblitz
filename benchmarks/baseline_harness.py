@@ -1,14 +1,14 @@
-"""Real compiler baselines harness for blitzpy evaluation.
+"""Real compiler baselines harness for pyblitz evaluation.
 
 Compares unmodified Python kernels across real compiler & runtime baselines:
   - CPython 3.12 (reference oracle, same ABI as compiled extensions)
   - CPython 3.14 (system Python; also probes experimental PYTHON_JIT=1 availability)
-  - blitzpy (unmodified Python: boxed lists/dicts AND zero-copy array('d')/PackedRecords)
+  - pyblitz (unmodified Python: boxed lists/dicts AND zero-copy array('d')/PackedRecords)
   - Cython (unmodified .py via cythonize, PLUS separate manually typed Cython baseline)
   - mypyc (unmodified .py via mypyc, PLUS separate manually typed mypyc baseline)
   - Numba (@njit on unmodified functions, PLUS separate NumPy zero-copy @njit baseline)
   - PyPy (tracing JIT via subprocess if installed, otherwise honestly recorded unavailable)
-  - Hand-written C (-O3 -ffast-math -mcpu=native) via blitzpy.c_ref_bench
+  - Hand-written C (-O3 -ffast-math -mcpu=native) via pyblitz.c_ref_bench
 
 Measures 4 paper-grade axes:
   1. Unmodified Compatibility Coverage
@@ -39,11 +39,11 @@ import time
 from typing import Any, Callable
 import warnings
 
-from blitzpy.c_ref_bench import load_handwritten_c_ref
-from blitzpy.compiler import SpeculativeCompiler
-from blitzpy.packed import PackedRecords
-from blitzpy.verifier import TestCase
-from blitzpy.workloads import (
+from pyblitz.c_ref_bench import load_handwritten_c_ref
+from pyblitz.compiler import SpeculativeCompiler
+from pyblitz.packed import PackedRecords
+from pyblitz.verifier import TestCase
+from pyblitz.workloads import (
     TrackedDict,
     WeirdFloat,
     WeirdInt,
@@ -955,7 +955,7 @@ def build_baseline_workloads(quick: bool = False) -> list[WorkloadSpec]:
                 bench_args=(ascii_text,),
                 bench_iters=3 if quick else 10,
                 test_cases=[
-                    TestCase("normal_ascii", "normal", ("hello world\nfrom\tblitzpy",)),
+                    TestCase("normal_ascii", "normal", ("hello world\nfrom\tpyblitz",)),
                     TestCase("edge_empty", "edge", ("",)),
                     TestCase("type_unicode_trap", "type_trap", ("café 🚀 world\n",)),
                     TestCase("type_int_trap", "type_trap", (12345,)),
@@ -1020,7 +1020,7 @@ def build_baseline_workloads(quick: bool = False) -> list[WorkloadSpec]:
 
 
 # ---------------------------------------------------------------------------
-# Compiler builders: Cython, mypyc, Numba, blitzpy, Hand-C
+# Compiler builders: Cython, mypyc, Numba, pyblitz, Hand-C
 # ---------------------------------------------------------------------------
 
 
@@ -1629,7 +1629,7 @@ def _measure_subprocess_startup(
 
 def measure_cold_startup(
     env_info: dict[str, Any],
-    blitzpy_cache: Path,
+    pyblitz_cache: Path,
     cy_unmod: CompiledBaselineBundle,
     cy_typed: CompiledBaselineBundle,
     my_unmod: CompiledBaselineBundle,
@@ -1663,7 +1663,7 @@ def measure_cold_startup(
     cp_code = (
         data_setup
         + "t0 = time.perf_counter()\n"
-        + "from blitzpy.workloads import dot_product, nbody_energy\n"
+        + "from pyblitz.workloads import dot_product, nbody_energy\n"
         + "r1 = dot_product(a, b)\nr2 = nbody_energy(xs, ys, zs, ms)\n"
         + "dt = (time.perf_counter() - t0) * 1000.0\n"
         + "print(json.dumps({'inner_ms': dt, 'r1': r1, 'r2': r2}))\n"
@@ -1672,10 +1672,10 @@ def measure_cold_startup(
     if res:
         out["cpython_312"] = {**res, "aot_build_time_ms": 0.0, "notes": "No compilation; pure interpreter"}
 
-    # 2. blitzpy drop-in AOT module deploy path (import pre-built package -> SHA-256 check -> 1st call)
-    from blitzpy.artifact_builder import build_aot_artifact
+    # 2. pyblitz drop-in AOT module deploy path (import pre-built package -> SHA-256 check -> 1st call)
+    from pyblitz.artifact_builder import build_aot_artifact
 
-    aot_dir = blitzpy_cache.parent / "aot_deploy_bench"
+    aot_dir = pyblitz_cache.parent / "aot_deploy_bench"
     aot_dir.mkdir(parents=True, exist_ok=True)
     aot_src = aot_dir / "aot_kernels.py"
     aot_src.write_text(
@@ -1719,10 +1719,10 @@ def measure_cold_startup(
     )
     res = _measure_subprocess_startup(sys.executable, bp_deploy_code, trials=trials, env=aot_env)
     if res:
-        out["blitzpy_aot_deploy_boxed"] = {
+        out["pyblitz_aot_deploy_boxed"] = {
             **res,
             "aot_build_time_ms": aot_build_ms,
-            "notes": "Drop-in AOT package (blitzpy build --as-module): SHA-256 verified .so load + boxed Tier 3 1st call",
+            "notes": "Drop-in AOT package (pyblitz build --as-module): SHA-256 verified .so load + boxed Tier 3 1st call",
         }
 
     bp_deploy_zc_code = (
@@ -1739,19 +1739,19 @@ def measure_cold_startup(
     )
     res = _measure_subprocess_startup(sys.executable, bp_deploy_zc_code, trials=trials, env=aot_env)
     if res:
-        out["blitzpy_aot_deploy_zerocopy"] = {
+        out["pyblitz_aot_deploy_zerocopy"] = {
             **res,
             "aot_build_time_ms": aot_build_ms,
             "notes": "Drop-in AOT package: SHA-256 verified .so load + zero-copy array('d') Tier 3 SIMD 1st call",
         }
 
-    # 3. blitzpy (SpeculativeCompiler cache hit -> first call)
+    # 3. pyblitz (SpeculativeCompiler cache hit -> first call)
     bp_code = (
         data_setup
         + "t0 = time.perf_counter()\n"
-        + "from blitzpy.compiler import SpeculativeCompiler\n"
-        + "from blitzpy.workloads import dot_product, inv_dist, nbody_energy\n"
-        + f"c = SpeculativeCompiler(provider='offline', cache_dir={str(blitzpy_cache)!r})\n"
+        + "from pyblitz.compiler import SpeculativeCompiler\n"
+        + "from pyblitz.workloads import dot_product, inv_dist, nbody_energy\n"
+        + f"c = SpeculativeCompiler(provider='offline', cache_dir={str(pyblitz_cache)!r})\n"
         + "f1 = c.compile_function(dot_product)\n"
         + "f2 = c.compile_function(nbody_energy, helper_functions={'inv_dist': inv_dist})\n"
         + "r1 = f1(a, b)\nr2 = f2(xs, ys, zs, ms)\n"
@@ -1760,7 +1760,7 @@ def measure_cold_startup(
     )
     res = _measure_subprocess_startup(sys.executable, bp_code, trials=trials, env=base_env)
     if res:
-        out["blitzpy_aot_cached"] = {
+        out["pyblitz_aot_cached"] = {
             **res,
             "notes": "SpeculativeCompiler cache hit (AST analysis + cached .so load + Tier 3 1st call)",
         }
@@ -1950,7 +1950,7 @@ def measure_cold_startup(
             + "aa, bb = array('d', a), array('d', b)\n"
             + "xa, ya, za, ma = array('d', xs), array('d', ys), array('d', zs), array('d', ms)\n"
             + "t0 = time.perf_counter()\n"
-            + f"spec = importlib.util.spec_from_file_location('_blitzpy_handwritten_c_ref', {str(hand_c_so)!r})\n"
+            + f"spec = importlib.util.spec_from_file_location('_pyblitz_handwritten_c_ref', {str(hand_c_so)!r})\n"
             + "mod = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(mod)\n"
             + "r1 = mod.dot_product(aa, bb)\nr2 = mod.nbody_energy(xa, ya, za, ma)\n"
             + "dt = (time.perf_counter() - t0) * 1000.0\n"
@@ -1982,9 +1982,9 @@ def run_all_baselines(
 ) -> dict[str, Any]:
     """Run all 4 evaluation axes across every available compiler baseline."""
     repo_root = Path(__file__).resolve().parent.parent
-    cdir = Path(cache_dir) if cache_dir else (repo_root / ".blitzpy_cache" / "baselines")
+    cdir = Path(cache_dir) if cache_dir else (repo_root / ".pyblitz_cache" / "baselines")
     cdir.mkdir(parents=True, exist_ok=True)
-    blitzpy_cache = cdir / "blitzpy_so"
+    pyblitz_cache = cdir / "pyblitz_so"
     samples = 2 if quick else 5
 
     env_info = discover_environment()
@@ -1992,18 +1992,18 @@ def run_all_baselines(
     wl_by_name = {w.name: w for w in workloads}
 
     # --- Build / load all compiled baselines ---
-    # 1. blitzpy (offline static+heuristic planner, auto-verified)
-    compiler = SpeculativeCompiler(provider="offline", cache_dir=blitzpy_cache, rebuild=rebuild)
-    blitzpy_compiled: dict[str, Any] = {}
-    blitzpy_build_ms_total = 0.0
+    # 1. pyblitz (offline static+heuristic planner, auto-verified)
+    compiler = SpeculativeCompiler(provider="offline", cache_dir=pyblitz_cache, rebuild=rebuild)
+    pyblitz_compiled: dict[str, Any] = {}
+    pyblitz_build_ms_total = 0.0
     for wl in workloads:
         cf = compiler.compile_function(
             wl.fn,
             helper_functions=wl.helpers,
             test_cases=wl.test_cases,
         )
-        blitzpy_compiled[wl.name] = cf
-        blitzpy_build_ms_total += cf.compile_time_ms
+        pyblitz_compiled[wl.name] = cf
+        pyblitz_build_ms_total += cf.compile_time_ms
 
     # 2. Cython (unmodified + manually typed)
     cy_unmod = build_cython_unmodified(cdir, rebuild=rebuild)
@@ -2020,7 +2020,7 @@ def run_all_baselines(
     t_hc0 = time.perf_counter()
     hand_c_mod = load_handwritten_c_ref(cdir / "hand_c", rebuild=rebuild)
     hand_c_build_ms = round((time.perf_counter() - t_hc0) * 1000.0, 2)
-    hand_c_so_list = list((cdir / "hand_c").glob("_blitzpy_handwritten_c_ref*.so"))
+    hand_c_so_list = list((cdir / "hand_c").glob("_pyblitz_handwritten_c_ref*.so"))
     hand_c_so = hand_c_so_list[0] if hand_c_so_list else None
 
     # 6. External interpreters (CPython 3.14 & PyPy)
@@ -2063,16 +2063,16 @@ def run_all_baselines(
             "requires_manual_rewrite": False,
             "kind": "jit",
         },
-        "blitzpy_boxed": {
-            "label": "blitzpy (unmodified boxed)",
+        "pyblitz_boxed": {
+            "label": "pyblitz (unmodified boxed)",
             "available": True,
             "version": "0.2.0",
             "requires_manual_rewrite": False,
-            "aot_build_time_total_ms": round(blitzpy_build_ms_total, 2),
+            "aot_build_time_total_ms": round(pyblitz_build_ms_total, 2),
             "kind": "speculative_aot",
         },
-        "blitzpy_zerocopy": {
-            "label": "blitzpy (Tier 3 zero-copy)",
+        "pyblitz_zerocopy": {
+            "label": "pyblitz (Tier 3 zero-copy)",
             "available": True,
             "version": "0.2.0",
             "requires_manual_rewrite": False,
@@ -2147,8 +2147,8 @@ def run_all_baselines(
     def _get_callable(bname: str, wl_name: str) -> Callable[..., Any] | None:
         if bname == "cpython_312":
             return wl_by_name[wl_name].fn
-        if bname == "blitzpy_boxed":
-            return blitzpy_compiled[wl_name]
+        if bname == "pyblitz_boxed":
+            return pyblitz_compiled[wl_name]
         if bname == "cython_unmodified" and cy_unmod.available:
             return getattr(cy_unmod.module, wl_name, None)
         if bname == "cython_typed" and cy_typed.available:
@@ -2167,7 +2167,7 @@ def run_all_baselines(
     # =======================================================================
     trap_baselines = [
         "cpython_312",
-        "blitzpy_boxed",
+        "pyblitz_boxed",
         "cython_unmodified",
         "cython_typed",
         "mypyc_unmodified",
@@ -2198,8 +2198,8 @@ def run_all_baselines(
             outcome, detail = _classify_outcome(expected_norm, actual_norm)
             if outcome == "pass":
                 extra = ""
-                if bname == "blitzpy_boxed":
-                    cf = blitzpy_compiled[wl.name]
+                if bname == "pyblitz_boxed":
+                    cf = pyblitz_compiled[wl.name]
                     extra = f"policy={cf.plan.gate_policy.value}, active_tiers={cf.verification.active_tiers}"
                 normal_compat[bname][wl.name] = {"status": "ok", "detail": extra or "passed"}
             else:
@@ -2323,7 +2323,7 @@ def run_all_baselines(
                         if is_atomic_trap and outcome == "pass":
                             is_unmodified = bool(post_xs == orig_xs)
                             row_res["atomic_unmodified"] = is_unmodified
-                            if bname == "blitzpy_boxed":
+                            if bname == "pyblitz_boxed":
                                 if not is_unmodified:
                                     outcome = "silent_wrong_result"
                                     detail = f"atomic violation: list half-mutated to {post_xs!r}"
@@ -2449,15 +2449,15 @@ def run_all_baselines(
                 details[bname] = {"status": normal_compat[bname][wl.name]["status"]}
                 continue
 
-            if bname == "blitzpy_boxed":
-                blitzpy_compiled[wl.name].set_max_tier(3)
+            if bname == "pyblitz_boxed":
+                pyblitz_compiled[wl.name].set_max_tier(3)
             st = _bench_stats(fn, wl.bench_args, wl.bench_iters, samples=samples, mutate_args=mut)
             med = st["median_ms"]
             timings_ms[bname] = med
             sp = round(cp_ms / med, 2) if med > 0 else None
             speedups[bname] = sp
-            if bname == "blitzpy_boxed":
-                cf = blitzpy_compiled[wl.name]
+            if bname == "pyblitz_boxed":
+                cf = pyblitz_compiled[wl.name]
                 cf.reset_stats()
                 cf(*(copy.deepcopy(wl.bench_args) if mut else wl.bench_args))
                 st["tier_stats"] = cf.stats()
@@ -2476,7 +2476,7 @@ def run_all_baselines(
     # --- Zero-Copy Steady-State Benchmarks ---
     zerocopy_results: dict[str, Any] = {}
     zc_speedups_by_baseline: dict[str, list[float]] = {
-        "blitzpy_zerocopy": [],
+        "pyblitz_zerocopy": [],
         "hand_c": [],
         "numba_numpy": [],
         "cython_typed": [],
@@ -2535,18 +2535,18 @@ def run_all_baselines(
         sp: dict[str, float | None] = {"cpython_312": 1.0}
         det: dict[str, Any] = {"cpython_312": cp_st}
 
-        # blitzpy zero-copy
-        cf = blitzpy_compiled[fn_name]
+        # pyblitz zero-copy
+        cf = pyblitz_compiled[fn_name]
         cf.set_max_tier(3)
         bp_st = _bench_stats(cf, arr_args, zc_iters, samples=samples, mutate_args=mut_zc)
         cf.reset_stats()
         cf(*(copy.deepcopy(arr_args) if mut_zc else arr_args))
         bp_st["tier_stats"] = cf.stats()
-        t_ms["blitzpy_zerocopy"] = bp_st["median_ms"]
-        sp["blitzpy_zerocopy"] = round(cp_ms / bp_st["median_ms"], 2) if bp_st["median_ms"] > 0 else None
-        det["blitzpy_zerocopy"] = bp_st
-        if sp["blitzpy_zerocopy"]:
-            zc_speedups_by_baseline["blitzpy_zerocopy"].append(sp["blitzpy_zerocopy"])
+        t_ms["pyblitz_zerocopy"] = bp_st["median_ms"]
+        sp["pyblitz_zerocopy"] = round(cp_ms / bp_st["median_ms"], 2) if bp_st["median_ms"] > 0 else None
+        det["pyblitz_zerocopy"] = bp_st
+        if sp["pyblitz_zerocopy"]:
+            zc_speedups_by_baseline["pyblitz_zerocopy"].append(sp["pyblitz_zerocopy"])
 
         # Hand-written C
         if hasattr(hand_c_mod, fn_name):
@@ -2585,8 +2585,8 @@ def run_all_baselines(
             sp["cython_typed"] = None
 
         vs_hand_c = (
-            round(t_ms["hand_c"] / t_ms["blitzpy_zerocopy"], 3)
-            if (t_ms.get("hand_c") and t_ms.get("blitzpy_zerocopy") and t_ms["blitzpy_zerocopy"] > 0)
+            round(t_ms["hand_c"] / t_ms["pyblitz_zerocopy"], 3)
+            if (t_ms.get("hand_c") and t_ms.get("pyblitz_zerocopy") and t_ms["pyblitz_zerocopy"] > 0)
             else None
         )
 
@@ -2595,7 +2595,7 @@ def run_all_baselines(
             "cpython_312_ms": cp_ms,
             "timings_ms": t_ms,
             "speedups_vs_cpython": sp,
-            "blitzpy_vs_hand_c_ratio": vs_hand_c,
+            "pyblitz_vs_hand_c_ratio": vs_hand_c,
             "details": det,
         }
 
@@ -2604,7 +2604,7 @@ def run_all_baselines(
     # =======================================================================
     axis3 = measure_cold_startup(
         env_info=env_info,
-        blitzpy_cache=blitzpy_cache,
+        pyblitz_cache=pyblitz_cache,
         cy_unmod=cy_unmod,
         cy_typed=cy_typed,
         my_unmod=my_unmod,

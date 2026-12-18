@@ -1,4 +1,4 @@
-"""Branchless SIMD byte / ASCII state-machine scanning optimizer for blitzpy.
+"""Branchless SIMD byte / ASCII state-machine scanning optimizer for pyblitz.
 
 Detects idiomatic byte and ASCII string scanning loops in Python AST:
   - Pattern A: Delimiter word-count state machine (e.g. ``ascii_wordcount``)

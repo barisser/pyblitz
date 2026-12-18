@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Interactive demo: see real blitzpy speedups on your own machine in ~3 seconds.
+"""Interactive demo: see real pyblitz speedups on your own machine in ~3 seconds.
 
 Run:
     python3 examples/demo_speedup.py
 
 What this demo does:
   1. Times 7 plain, unmodified Python functions under standard CPython.
-  2. Activates blitzpy with one line (`import blitzpy.auto`), which compiles
+  2. Activates pyblitz with one line (`import pyblitz.auto`), which compiles
      and hot-swaps every eligible function in-place with zero code changes.
   3. Re-times the exact same functions, verifies numerical equivalence +
      adversarial trap safety (custom float subclass & NaN), and prints your
@@ -31,7 +31,7 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from blitzpy import PackedRecords  # noqa: E402
+from pyblitz import PackedRecords  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -210,7 +210,7 @@ def main() -> int:
 
     print("=" * 98)
     print(
-        f"  BLITZPY LIVE SPEEDUP DEMO  "
+        f"  PYBLITZ LIVE SPEEDUP DEMO  "
         f"(Python {sys.version.split()[0]} · {platform.system()}-{platform.machine()} · {os.cpu_count()} CPU cores)"
     )
     print("=" * 98)
@@ -221,15 +221,15 @@ def main() -> int:
     for label, fn_name, args, py_iters, _bp_iters, mut in benchmarks:
         py_results[label] = _median_ms(py_orig_fns[fn_name], args, iters=py_iters, samples=3, mutate_arg0=mut)
 
-    # 2. Activate blitzpy in ONE call (auto-compiles & hot-swaps eligible functions!)
+    # 2. Activate pyblitz in ONE call (auto-compiles & hot-swaps eligible functions!)
     t_enable0 = time.perf_counter()
-    import blitzpy  # noqa: E402
-    blitzpy.auto(lazy=False)
+    import pyblitz  # noqa: E402
+    pyblitz.auto(lazy=False)
     enable_ms = (time.perf_counter() - t_enable0) * 1000.0
 
     # 3. Re-time the exact same functions (now native C / SIMD / 8-core!)
-    print(f"\n  Activated `blitzpy.auto()` in {enable_ms:.1f} ms (disk-cached on repeat runs!)\n")
-    print(f"{'Workload':<36} {'CPython':>11} {'blitzpy':>11} {'Speedup':>10}  {'Path':<21} {'Match'}")
+    print(f"\n  Activated `pyblitz.auto()` in {enable_ms:.1f} ms (disk-cached on repeat runs!)\n")
+    print(f"{'Workload':<36} {'CPython':>11} {'pyblitz':>11} {'Speedup':>10}  {'Path':<21} {'Match'}")
     print("-" * 98)
 
     speedups: list[float] = []
@@ -239,9 +239,9 @@ def main() -> int:
 
     for label, fn_name, args, _py_iters, bp_iters, mut in benchmarks:
         py_ms, py_val = py_results[label]
-        blitzpy.auto.reset_stats()
+        pyblitz.auto.reset_stats()
         bp_ms, bp_val = _median_ms(globals()[fn_name], args, iters=bp_iters, samples=5, mutate_arg0=mut)
-        st = blitzpy.stats().get(f"__main__.{fn_name}", {})
+        st = pyblitz.stats().get(f"__main__.{fn_name}", {})
 
         ok = math.isclose(float(py_val), float(bp_val), rel_tol=1e-6, abs_tol=1e-9)
         if not ok:

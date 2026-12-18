@@ -55,16 +55,16 @@
       "requires_manual_rewrite": false,
       "kind": "jit"
     },
-    "blitzpy_boxed": {
-      "label": "blitzpy (unmodified boxed)",
+    "pyblitz_boxed": {
+      "label": "pyblitz (unmodified boxed)",
       "available": true,
       "version": "0.2.0",
       "requires_manual_rewrite": false,
       "aot_build_time_total_ms": 0.0,
       "kind": "speculative_aot"
     },
-    "blitzpy_zerocopy": {
-      "label": "blitzpy (Tier 3 zero-copy)",
+    "pyblitz_zerocopy": {
+      "label": "pyblitz (Tier 3 zero-copy)",
       "available": true,
       "version": "0.2.0",
       "requires_manual_rewrite": false,
@@ -197,7 +197,7 @@
         }
       }
     },
-    "blitzpy_boxed": {
+    "pyblitz_boxed": {
       "total_workloads": 13,
       "requires_manual_rewrite": false,
       "compiled_and_passed_normal": 13,
@@ -701,7 +701,7 @@
         "cpython_312_ms": 7.641667,
         "timings_ms": {
           "cpython_312": 7.641667,
-          "blitzpy_boxed": 0.000104,
+          "pyblitz_boxed": 0.000104,
           "cython_unmodified": 7.833633,
           "cython_typed": 4.2e-05,
           "mypyc_unmodified": 10.555071,
@@ -712,7 +712,7 @@
         },
         "speedups_vs_cpython": {
           "cpython_312": 1.0,
-          "blitzpy_boxed": 73477.57,
+          "pyblitz_boxed": 73477.57,
           "cython_unmodified": 0.98,
           "cython_typed": 181944.45,
           "mypyc_unmodified": 0.72,
@@ -730,7 +730,7 @@
             "samples": 5,
             "iters_per_sample": 10
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "median_ms": 0.000104,
             "mean_ms": 0.000112,
             "min_ms": 0.000104,
@@ -819,7 +819,7 @@
         "cpython_312_ms": 0.000135,
         "timings_ms": {
           "cpython_312": 0.000135,
-          "blitzpy_boxed": 0.000106,
+          "pyblitz_boxed": 0.000106,
           "cython_unmodified": 0.000136,
           "cython_typed": 3.4e-05,
           "mypyc_unmodified": 0.000134,
@@ -830,7 +830,7 @@
         },
         "speedups_vs_cpython": {
           "cpython_312": 1.0,
-          "blitzpy_boxed": 1.27,
+          "pyblitz_boxed": 1.27,
           "cython_unmodified": 0.99,
           "cython_typed": 3.97,
           "mypyc_unmodified": 1.01,
@@ -848,7 +848,7 @@
             "samples": 5,
             "iters_per_sample": 200000
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "median_ms": 0.000106,
             "mean_ms": 0.000107,
             "min_ms": 0.000106,
@@ -937,7 +937,7 @@
         "cpython_312_ms": 3.110983,
         "timings_ms": {
           "cpython_312": 3.110983,
-          "blitzpy_boxed": 0.2127,
+          "pyblitz_boxed": 0.2127,
           "cython_unmodified": 1.7313,
           "cython_typed": 0.316397,
           "mypyc_unmodified": 3.785328,
@@ -948,7 +948,7 @@
         },
         "speedups_vs_cpython": {
           "cpython_312": 1.0,
-          "blitzpy_boxed": 14.63,
+          "pyblitz_boxed": 14.63,
           "cython_unmodified": 1.8,
           "cython_typed": 9.83,
           "mypyc_unmodified": 0.82,
@@ -966,7 +966,7 @@
             "samples": 5,
             "iters_per_sample": 15
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "median_ms": 0.2127,
             "mean_ms": 0.202279,
             "min_ms": 0.156928,
@@ -1055,7 +1055,7 @@
         "cpython_312_ms": 8.849817,
         "timings_ms": {
           "cpython_312": 8.849817,
-          "blitzpy_boxed": 0.05045,
+          "pyblitz_boxed": 0.05045,
           "cython_unmodified": 9.500542,
           "cython_typed": 0.334092,
           "mypyc_unmodified": 10.930775,
@@ -1066,7 +1066,7 @@
         },
         "speedups_vs_cpython": {
           "cpython_312": 1.0,
-          "blitzpy_boxed": 175.42,
+          "pyblitz_boxed": 175.42,
           "cython_unmodified": 0.93,
           "cython_typed": 26.49,
           "mypyc_unmodified": 0.81,
@@ -1084,7 +1084,7 @@
             "samples": 5,
             "iters_per_sample": 5
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "median_ms": 0.05045,
             "mean_ms": 0.051855,
             "min_ms": 0.050017,
@@ -1168,7 +1168,7 @@
         "cpython_312_ms": 3.614842,
         "timings_ms": {
           "cpython_312": 3.614842,
-          "blitzpy_boxed": 1.394008,
+          "pyblitz_boxed": 1.394008,
           "cython_unmodified": 3.743044,
           "cython_typed": null,
           "mypyc_unmodified": 4.62265,
@@ -1179,7 +1179,7 @@
         },
         "speedups_vs_cpython": {
           "cpython_312": 1.0,
-          "blitzpy_boxed": 2.59,
+          "pyblitz_boxed": 2.59,
           "cython_unmodified": 0.97,
           "cython_typed": null,
           "mypyc_unmodified": 0.78,
@@ -1197,7 +1197,7 @@
             "samples": 5,
             "iters_per_sample": 15
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "median_ms": 1.394008,
             "mean_ms": 1.384268,
             "min_ms": 1.341594,
@@ -1276,7 +1276,7 @@
         "cpython_312_ms": 7.7804,
         "timings_ms": {
           "cpython_312": 7.7804,
-          "blitzpy_boxed": 0.049867,
+          "pyblitz_boxed": 0.049867,
           "cython_unmodified": 6.837392,
           "cython_typed": null,
           "mypyc_unmodified": 8.435792,
@@ -1287,7 +1287,7 @@
         },
         "speedups_vs_cpython": {
           "cpython_312": 1.0,
-          "blitzpy_boxed": 156.02,
+          "pyblitz_boxed": 156.02,
           "cython_unmodified": 1.14,
           "cython_typed": null,
           "mypyc_unmodified": 0.92,
@@ -1305,7 +1305,7 @@
             "samples": 5,
             "iters_per_sample": 5
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "median_ms": 0.049867,
             "mean_ms": 0.050402,
             "min_ms": 0.048242,
@@ -1384,7 +1384,7 @@
         "cpython_312_ms": 0.004507,
         "timings_ms": {
           "cpython_312": 0.004507,
-          "blitzpy_boxed": 0.004141,
+          "pyblitz_boxed": 0.004141,
           "cython_unmodified": 0.0041,
           "cython_typed": null,
           "mypyc_unmodified": 0.004232,
@@ -1395,7 +1395,7 @@
         },
         "speedups_vs_cpython": {
           "cpython_312": 1.0,
-          "blitzpy_boxed": 1.09,
+          "pyblitz_boxed": 1.09,
           "cython_unmodified": 1.1,
           "cython_typed": null,
           "mypyc_unmodified": 1.06,
@@ -1413,7 +1413,7 @@
             "samples": 5,
             "iters_per_sample": 200
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "median_ms": 0.004141,
             "mean_ms": 0.004735,
             "min_ms": 0.004125,
@@ -1480,7 +1480,7 @@
         "cpython_312_ms": 0.317062,
         "timings_ms": {
           "cpython_312": 0.317062,
-          "blitzpy_boxed": 0.096957,
+          "pyblitz_boxed": 0.096957,
           "cython_unmodified": 0.095532,
           "cython_typed": null,
           "mypyc_unmodified": 0.305802,
@@ -1491,7 +1491,7 @@
         },
         "speedups_vs_cpython": {
           "cpython_312": 1.0,
-          "blitzpy_boxed": 3.27,
+          "pyblitz_boxed": 3.27,
           "cython_unmodified": 3.32,
           "cython_typed": null,
           "mypyc_unmodified": 1.04,
@@ -1509,7 +1509,7 @@
             "samples": 5,
             "iters_per_sample": 25
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "median_ms": 0.096957,
             "mean_ms": 0.102894,
             "min_ms": 0.092565,
@@ -1593,7 +1593,7 @@
         "cpython_312_ms": 2.144306,
         "timings_ms": {
           "cpython_312": 2.144306,
-          "blitzpy_boxed": 0.083158,
+          "pyblitz_boxed": 0.083158,
           "cython_unmodified": 2.466033,
           "cython_typed": null,
           "mypyc_unmodified": 3.759186,
@@ -1604,7 +1604,7 @@
         },
         "speedups_vs_cpython": {
           "cpython_312": 1.0,
-          "blitzpy_boxed": 25.79,
+          "pyblitz_boxed": 25.79,
           "cython_unmodified": 0.87,
           "cython_typed": null,
           "mypyc_unmodified": 0.57,
@@ -1622,7 +1622,7 @@
             "samples": 5,
             "iters_per_sample": 15
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "median_ms": 0.083158,
             "mean_ms": 0.078803,
             "min_ms": 0.059836,
@@ -1706,7 +1706,7 @@
         "cpython_312_ms": 8.659267,
         "timings_ms": {
           "cpython_312": 8.659267,
-          "blitzpy_boxed": 0.25895,
+          "pyblitz_boxed": 0.25895,
           "cython_unmodified": 8.965425,
           "cython_typed": 0.266792,
           "mypyc_unmodified": 13.313375,
@@ -1717,7 +1717,7 @@
         },
         "speedups_vs_cpython": {
           "cpython_312": 1.0,
-          "blitzpy_boxed": 33.44,
+          "pyblitz_boxed": 33.44,
           "cython_unmodified": 0.97,
           "cython_typed": 32.46,
           "mypyc_unmodified": 0.65,
@@ -1735,7 +1735,7 @@
             "samples": 5,
             "iters_per_sample": 5
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "median_ms": 0.25895,
             "mean_ms": 0.273757,
             "min_ms": 0.258592,
@@ -1824,7 +1824,7 @@
         "cpython_312_ms": 16.63835,
         "timings_ms": {
           "cpython_312": 16.63835,
-          "blitzpy_boxed": 0.828542,
+          "pyblitz_boxed": 0.828542,
           "cython_unmodified": 23.753725,
           "cython_typed": 1.118175,
           "mypyc_unmodified": 26.542483,
@@ -1835,7 +1835,7 @@
         },
         "speedups_vs_cpython": {
           "cpython_312": 1.0,
-          "blitzpy_boxed": 20.08,
+          "pyblitz_boxed": 20.08,
           "cython_unmodified": 0.7,
           "cython_typed": 14.88,
           "mypyc_unmodified": 0.63,
@@ -1853,7 +1853,7 @@
             "samples": 5,
             "iters_per_sample": 5
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "median_ms": 0.828542,
             "mean_ms": 0.824205,
             "min_ms": 0.789758,
@@ -1942,7 +1942,7 @@
         "cpython_312_ms": 37.96655,
         "timings_ms": {
           "cpython_312": 37.96655,
-          "blitzpy_boxed": 0.2921,
+          "pyblitz_boxed": 0.2921,
           "cython_unmodified": 32.825117,
           "cython_typed": 14.429433,
           "mypyc_unmodified": 41.097767,
@@ -1953,7 +1953,7 @@
         },
         "speedups_vs_cpython": {
           "cpython_312": 1.0,
-          "blitzpy_boxed": 129.98,
+          "pyblitz_boxed": 129.98,
           "cython_unmodified": 1.16,
           "cython_typed": 2.63,
           "mypyc_unmodified": 0.92,
@@ -1971,7 +1971,7 @@
             "samples": 5,
             "iters_per_sample": 5
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "median_ms": 0.2921,
             "mean_ms": 0.298535,
             "min_ms": 0.291892,
@@ -2060,7 +2060,7 @@
         "cpython_312_ms": 9.120442,
         "timings_ms": {
           "cpython_312": 9.120442,
-          "blitzpy_boxed": 0.258792,
+          "pyblitz_boxed": 0.258792,
           "cython_unmodified": 2.081208,
           "cython_typed": null,
           "mypyc_unmodified": 9.375179,
@@ -2071,7 +2071,7 @@
         },
         "speedups_vs_cpython": {
           "cpython_312": 1.0,
-          "blitzpy_boxed": 35.24,
+          "pyblitz_boxed": 35.24,
           "cython_unmodified": 4.38,
           "cython_typed": null,
           "mypyc_unmodified": 0.97,
@@ -2089,7 +2089,7 @@
             "samples": 5,
             "iters_per_sample": 10
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "median_ms": 0.258792,
             "mean_ms": 0.261782,
             "min_ms": 0.255471,
@@ -2175,19 +2175,19 @@
         "cpython_312_ms": 5.08105,
         "timings_ms": {
           "cpython_312": 5.08105,
-          "blitzpy_zerocopy": 0.025651,
+          "pyblitz_zerocopy": 0.025651,
           "hand_c": 0.026038,
           "numba_numpy": 0.127919,
           "cython_typed": 0.120318
         },
         "speedups_vs_cpython": {
           "cpython_312": 1.0,
-          "blitzpy_zerocopy": 198.08,
+          "pyblitz_zerocopy": 198.08,
           "hand_c": 195.14,
           "numba_numpy": 39.72,
           "cython_typed": 42.23
         },
-        "blitzpy_vs_hand_c_ratio": 1.015,
+        "pyblitz_vs_hand_c_ratio": 1.015,
         "details": {
           "cpython_312": {
             "median_ms": 5.08105,
@@ -2197,7 +2197,7 @@
             "samples": 3,
             "iters_per_sample": 5
           },
-          "blitzpy_zerocopy": {
+          "pyblitz_zerocopy": {
             "median_ms": 0.025651,
             "mean_ms": 0.027481,
             "min_ms": 0.025601,
@@ -2254,19 +2254,19 @@
         "cpython_312_ms": 11.288383,
         "timings_ms": {
           "cpython_312": 11.288383,
-          "blitzpy_zerocopy": 0.050827,
+          "pyblitz_zerocopy": 0.050827,
           "hand_c": 0.049721,
           "numba_numpy": 0.14629,
           "cython_typed": 0.077696
         },
         "speedups_vs_cpython": {
           "cpython_312": 1.0,
-          "blitzpy_zerocopy": 222.09,
+          "pyblitz_zerocopy": 222.09,
           "hand_c": 227.03,
           "numba_numpy": 77.16,
           "cython_typed": 145.29
         },
-        "blitzpy_vs_hand_c_ratio": 0.978,
+        "pyblitz_vs_hand_c_ratio": 0.978,
         "details": {
           "cpython_312": {
             "median_ms": 11.288383,
@@ -2276,7 +2276,7 @@
             "samples": 3,
             "iters_per_sample": 5
           },
-          "blitzpy_zerocopy": {
+          "pyblitz_zerocopy": {
             "median_ms": 0.050827,
             "mean_ms": 0.050874,
             "min_ms": 0.050808,
@@ -2333,19 +2333,19 @@
         "cpython_312_ms": 93.6762,
         "timings_ms": {
           "cpython_312": 93.6762,
-          "blitzpy_zerocopy": 0.145083,
+          "pyblitz_zerocopy": 0.145083,
           "hand_c": 0.423625,
           "numba_numpy": 1.156308,
           "cython_typed": 0.664283
         },
         "speedups_vs_cpython": {
           "cpython_312": 1.0,
-          "blitzpy_zerocopy": 645.67,
+          "pyblitz_zerocopy": 645.67,
           "hand_c": 221.13,
           "numba_numpy": 81.01,
           "cython_typed": 141.02
         },
-        "blitzpy_vs_hand_c_ratio": 2.92,
+        "pyblitz_vs_hand_c_ratio": 2.92,
         "details": {
           "cpython_312": {
             "median_ms": 93.6762,
@@ -2355,7 +2355,7 @@
             "samples": 3,
             "iters_per_sample": 5
           },
-          "blitzpy_zerocopy": {
+          "pyblitz_zerocopy": {
             "median_ms": 0.145083,
             "mean_ms": 0.146647,
             "min_ms": 0.135162,
@@ -2412,19 +2412,19 @@
         "cpython_312_ms": 21.474975,
         "timings_ms": {
           "cpython_312": 21.474975,
-          "blitzpy_zerocopy": 0.023384,
+          "pyblitz_zerocopy": 0.023384,
           "hand_c": 0.025531,
           "numba_numpy": null,
           "cython_typed": null
         },
         "speedups_vs_cpython": {
           "cpython_312": 1.0,
-          "blitzpy_zerocopy": 918.36,
+          "pyblitz_zerocopy": 918.36,
           "hand_c": 841.13,
           "numba_numpy": null,
           "cython_typed": null
         },
-        "blitzpy_vs_hand_c_ratio": 1.092,
+        "pyblitz_vs_hand_c_ratio": 1.092,
         "details": {
           "cpython_312": {
             "median_ms": 21.474975,
@@ -2434,7 +2434,7 @@
             "samples": 3,
             "iters_per_sample": 5
           },
-          "blitzpy_zerocopy": {
+          "pyblitz_zerocopy": {
             "median_ms": 0.023384,
             "mean_ms": 0.023424,
             "min_ms": 0.023374,
@@ -2475,19 +2475,19 @@
         "cpython_312_ms": 32.826408,
         "timings_ms": {
           "cpython_312": 32.826408,
-          "blitzpy_zerocopy": 0.048131,
+          "pyblitz_zerocopy": 0.048131,
           "hand_c": 0.04325,
           "numba_numpy": null,
           "cython_typed": null
         },
         "speedups_vs_cpython": {
           "cpython_312": 1.0,
-          "blitzpy_zerocopy": 682.02,
+          "pyblitz_zerocopy": 682.02,
           "hand_c": 758.99,
           "numba_numpy": null,
           "cython_typed": null
         },
-        "blitzpy_vs_hand_c_ratio": 0.899,
+        "pyblitz_vs_hand_c_ratio": 0.899,
         "details": {
           "cpython_312": {
             "median_ms": 32.826408,
@@ -2497,7 +2497,7 @@
             "samples": 3,
             "iters_per_sample": 5
           },
-          "blitzpy_zerocopy": {
+          "pyblitz_zerocopy": {
             "median_ms": 0.048131,
             "mean_ms": 0.04933,
             "min_ms": 0.048033,
@@ -2538,19 +2538,19 @@
         "cpython_312_ms": 3.2692,
         "timings_ms": {
           "cpython_312": 3.2692,
-          "blitzpy_zerocopy": 0.033275,
+          "pyblitz_zerocopy": 0.033275,
           "hand_c": null,
           "numba_numpy": 0.070956,
           "cython_typed": 0.068542
         },
         "speedups_vs_cpython": {
           "cpython_312": 1.0,
-          "blitzpy_zerocopy": 98.25,
+          "pyblitz_zerocopy": 98.25,
           "hand_c": null,
           "numba_numpy": 46.07,
           "cython_typed": 47.7
         },
-        "blitzpy_vs_hand_c_ratio": null,
+        "pyblitz_vs_hand_c_ratio": null,
         "details": {
           "cpython_312": {
             "median_ms": 3.2692,
@@ -2560,7 +2560,7 @@
             "samples": 3,
             "iters_per_sample": 5
           },
-          "blitzpy_zerocopy": {
+          "pyblitz_zerocopy": {
             "median_ms": 0.033275,
             "mean_ms": 0.034086,
             "min_ms": 0.033022,
@@ -2609,19 +2609,19 @@
         "cpython_312_ms": 0.524867,
         "timings_ms": {
           "cpython_312": 0.524867,
-          "blitzpy_zerocopy": 0.011455,
+          "pyblitz_zerocopy": 0.011455,
           "hand_c": null,
           "numba_numpy": 0.002015,
           "cython_typed": null
         },
         "speedups_vs_cpython": {
           "cpython_312": 1.0,
-          "blitzpy_zerocopy": 45.82,
+          "pyblitz_zerocopy": 45.82,
           "hand_c": null,
           "numba_numpy": 260.48,
           "cython_typed": null
         },
-        "blitzpy_vs_hand_c_ratio": null,
+        "pyblitz_vs_hand_c_ratio": null,
         "details": {
           "cpython_312": {
             "median_ms": 0.524867,
@@ -2631,7 +2631,7 @@
             "samples": 3,
             "iters_per_sample": 5
           },
-          "blitzpy_zerocopy": {
+          "pyblitz_zerocopy": {
             "median_ms": 0.011455,
             "mean_ms": 0.011458,
             "min_ms": 0.010799,
@@ -2669,7 +2669,7 @@
       }
     },
     "geomean_speedup_boxed_compute": {
-      "blitzpy_boxed": 52.099,
+      "pyblitz_boxed": 52.099,
       "cython_unmodified": 1.165,
       "cython_typed": 42.215,
       "mypyc_unmodified": 0.787,
@@ -2679,7 +2679,7 @@
       "pypy": 13.827
     },
     "geomean_speedup_zerocopy": {
-      "blitzpy_zerocopy": 259.894,
+      "pyblitz_zerocopy": 259.894,
       "hand_c": 362.439,
       "numba_numpy": 78.492,
       "cython_typed": 80.152
@@ -2695,21 +2695,21 @@
         "aot_build_time_ms": 0.0,
         "notes": "No compilation; pure interpreter"
       },
-      "blitzpy_aot_deploy_boxed": {
+      "pyblitz_aot_deploy_boxed": {
         "cold_process_to_first_result_ms": 69.29,
         "import_and_first_call_ms": 8.22,
         "trials": 3,
         "aot_build_time_ms": 1304.77,
-        "notes": "Drop-in AOT package (blitzpy build --as-module): SHA-256 verified .so load + boxed Tier 3 1st call"
+        "notes": "Drop-in AOT package (pyblitz build --as-module): SHA-256 verified .so load + boxed Tier 3 1st call"
       },
-      "blitzpy_aot_deploy_zerocopy": {
+      "pyblitz_aot_deploy_zerocopy": {
         "cold_process_to_first_result_ms": 70.83,
         "import_and_first_call_ms": 8.4,
         "trials": 3,
         "aot_build_time_ms": 1304.77,
         "notes": "Drop-in AOT package: SHA-256 verified .so load + zero-copy array('d') Tier 3 SIMD 1st call"
       },
-      "blitzpy_aot_cached": {
+      "pyblitz_aot_cached": {
         "cold_process_to_first_result_ms": 112.37,
         "import_and_first_call_ms": 47.79,
         "trials": 3,
@@ -2776,7 +2776,7 @@
         "crash": 0,
         "soundness_rate_pct": 100.0
       },
-      "blitzpy_boxed": {
+      "pyblitz_boxed": {
         "total_traps": 45,
         "passed": 45,
         "silent_wrong_result": 0,
@@ -2861,7 +2861,7 @@
             "actual": "0",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "0",
             "detail": "exact match"
@@ -2914,7 +2914,7 @@
             "actual": "184467441123642573085",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "184467441123642573085",
             "detail": "exact match"
@@ -2967,7 +2967,7 @@
             "actual": "7307508186654514591018448342097807390863156838430",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "7307508186654514591018448342097807390863156838430",
             "detail": "exact match"
@@ -3020,7 +3020,7 @@
             "actual": "337853530",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "337853530",
             "detail": "exact match"
@@ -3073,7 +3073,7 @@
             "actual": "1",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "1",
             "detail": "exact match"
@@ -3126,7 +3126,7 @@
             "actual": "1000000000300000000020000000001",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "1000000000300000000020000000001",
             "detail": "exact match"
@@ -3179,7 +3179,7 @@
             "actual": "176684706477838432958330188524783050853623850793253495860989",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "176684706477838432958330188524783050853623850793253495860989",
             "detail": "exact match"
@@ -3232,7 +3232,7 @@
             "actual": "302",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "302",
             "detail": "exact match"
@@ -3285,7 +3285,7 @@
             "actual": "40.375",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "40.375",
             "detail": "matched float"
@@ -3338,7 +3338,7 @@
             "actual": "0.0",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "0.0",
             "detail": "matched float"
@@ -3391,7 +3391,7 @@
             "actual": "TypeError(can't multiply sequence by non-int of type 'float')",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "TypeError(can't multiply sequence by non-int of type 'f)",
             "detail": "matched exception TypeError"
@@ -3444,7 +3444,7 @@
             "actual": "65.0",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "65.0",
             "detail": "matched float"
@@ -3497,7 +3497,7 @@
             "actual": "11.0",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "11.0",
             "detail": "matched float"
@@ -3550,7 +3550,7 @@
             "actual": "nan",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "nan",
             "detail": "matched NaN"
@@ -3603,7 +3603,7 @@
             "actual": "0.0",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "0.0",
             "detail": "matched float"
@@ -3656,7 +3656,7 @@
             "actual": "TypeError(unsupported operand type(s) for -: 'float' and 'st)",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "TypeError(unsupported operand type(s) for -: 'float' an)",
             "detail": "matched exception TypeError"
@@ -3709,7 +3709,7 @@
             "actual": "25.36117837898634",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "25.36117837898634",
             "detail": "matched float"
@@ -3762,7 +3762,7 @@
             "actual": "0.0",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "0.0",
             "detail": "matched float"
@@ -3815,7 +3815,7 @@
             "actual": "KeyError('vz')",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "KeyError('vz')",
             "detail": "matched exception KeyError"
@@ -3868,7 +3868,7 @@
             "actual": "TypeError(can't multiply sequence by non-int of type 'str')",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "TypeError(can't multiply sequence by non-int of type 's)",
             "detail": "matched exception TypeError"
@@ -3921,7 +3921,7 @@
             "actual": "112.0",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "112.0",
             "detail": "matched float"
@@ -3974,7 +3974,7 @@
             "actual": "0.0",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "0.0",
             "detail": "matched float"
@@ -4027,7 +4027,7 @@
             "actual": "KeyError('y')",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "KeyError('y')",
             "detail": "matched exception KeyError"
@@ -4080,7 +4080,7 @@
             "actual": "4002.9962546816478",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "4002.9962546816478",
             "detail": "matched float"
@@ -4134,7 +4134,7 @@
             "detail": "reference oracle (sequential Python: half-mutated [3.0, 6.0, 'trap', 4.0])",
             "atomic_unmodified": false
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "atomic_unmodified": true,
             "outcome": "pass",
             "actual": "TypeError(can't multiply sequence by non-int of type 'f)",
@@ -4194,7 +4194,7 @@
             "actual": "2; xs=[50.0, 12.0]",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "2; xs=[50.0, 12.0]",
             "detail": "exact match"
@@ -4247,7 +4247,7 @@
             "actual": "0.0",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "0.0",
             "detail": "matched float"
@@ -4300,7 +4300,7 @@
             "actual": "ZeroDivisionError(float division by zero)",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "ZeroDivisionError(float division by zero)",
             "detail": "matched exception ZeroDivisionError"
@@ -4353,7 +4353,7 @@
             "actual": "ValueError(math domain error)",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "ValueError(math domain error)",
             "detail": "matched exception ValueError"
@@ -4406,7 +4406,7 @@
             "actual": "nan",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "nan",
             "detail": "matched NaN"
@@ -4459,7 +4459,7 @@
             "actual": "1.5",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "1.5",
             "detail": "matched float"
@@ -4512,7 +4512,7 @@
             "actual": "TypeError(must be real number, not str)",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "TypeError(must be real number, not str)",
             "detail": "matched exception TypeError"
@@ -4565,7 +4565,7 @@
             "actual": "0",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "0",
             "detail": "exact match"
@@ -4618,7 +4618,7 @@
             "actual": "8",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "8",
             "detail": "exact match"
@@ -4671,7 +4671,7 @@
             "actual": "TypeError('float' object cannot be interpreted as an integer)",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "TypeError('float' object cannot be interpreted as an in)",
             "detail": "matched exception TypeError"
@@ -4724,7 +4724,7 @@
             "actual": "0.0",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "0.0",
             "detail": "matched float"
@@ -4777,7 +4777,7 @@
             "actual": "11.703121782486392",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "11.703121782486392",
             "detail": "matched float"
@@ -4830,7 +4830,7 @@
             "actual": "TypeError('float' object cannot be interpreted as an integer)",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "TypeError('float' object cannot be interpreted as an in)",
             "detail": "matched exception TypeError"
@@ -4883,7 +4883,7 @@
             "actual": "0.0",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "0.0",
             "detail": "matched float"
@@ -4936,7 +4936,7 @@
             "actual": "3.2",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "3.2",
             "detail": "matched float"
@@ -4989,7 +4989,7 @@
             "actual": "2.4",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "2.4",
             "detail": "matched float"
@@ -5042,7 +5042,7 @@
             "actual": "TypeError(can only concatenate str (not \"int\") to str)",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "TypeError(can only concatenate str (not \"int\") to str)",
             "detail": "matched exception TypeError"
@@ -5095,7 +5095,7 @@
             "actual": "0",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "0",
             "detail": "exact match"
@@ -5148,7 +5148,7 @@
             "actual": "3",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "3",
             "detail": "exact match"
@@ -5201,7 +5201,7 @@
             "actual": "TypeError('int' object is not iterable)",
             "detail": "reference oracle"
           },
-          "blitzpy_boxed": {
+          "pyblitz_boxed": {
             "outcome": "pass",
             "actual": "TypeError('int' object is not iterable)",
             "detail": "matched exception TypeError"

@@ -4859,7 +4859,7 @@
               "verify_ok": false,
               "crashed": false,
               "notes": "Uses min(len_a, len_b) as loop bound to handle unequal-length lists gracefully; dispatches on exact float/long types for performance; returns DEOPT_ELEMENT on mixed types; validates result finiteness.",
-              "error": "clang failed for dot_product (exit 1):\nSTDERR:\n/var/folders/g5/r826vymd07df_q2zr26q_n2c0000gn/T/blitzpy_llm_ablation_7o5jli53/live_ollama_ornith_9b_llm_with_facts_and_repair/dot_product_att0_67240/_blitzpy_dot_product_faa16840bee9.c:213:51:"
+              "error": "clang failed for dot_product (exit 1):\nSTDERR:\n/var/folders/g5/r826vymd07df_q2zr26q_n2c0000gn/T/pyblitz_llm_ablation_7o5jli53/live_ollama_ornith_9b_llm_with_facts_and_repair/dot_product_att0_67240/_pyblitz_dot_product_faa16840bee9.c:213:51:"
             },
             {
               "attempt": 2,
@@ -4996,7 +4996,7 @@
               "verify_ok": false,
               "crashed": false,
               "notes": "Unrolled inner loop with PyDict_GetItemString for dict access; PyFloat_AS_DOUBLE assumed for numeric fields. No vectorization since dict access is irregular.",
-              "error": "clang failed for particle_kinetic_energy (exit 1):\nSTDERR:\n/var/folders/g5/r826vymd07df_q2zr26q_n2c0000gn/T/blitzpy_llm_ablation_7o5jli53/live_ollama_ornith_9b_llm_with_facts_and_repair/particle_kinetic_energy_att0_15544/_blitzpy_particle_k"
+              "error": "clang failed for particle_kinetic_energy (exit 1):\nSTDERR:\n/var/folders/g5/r826vymd07df_q2zr26q_n2c0000gn/T/pyblitz_llm_ablation_7o5jli53/live_ollama_ornith_9b_llm_with_facts_and_repair/particle_kinetic_energy_att0_15544/_pyblitz_particle_k"
             },
             {
               "attempt": 2,
@@ -5004,7 +5004,7 @@
               "verify_ok": false,
               "crashed": false,
               "notes": "Removed implicit _isfinite call; used isfinite() from <math.h> via PyFloat_AS_DOUBLE path. No changes to loop or memory layout.",
-              "error": "clang failed for particle_kinetic_energy (exit 1):\nSTDERR:\n/var/folders/g5/r826vymd07df_q2zr26q_n2c0000gn/T/blitzpy_llm_ablation_7o5jli53/live_ollama_ornith_9b_llm_with_facts_and_repair/particle_kinetic_energy_att1_35558/_blitzpy_particle_k"
+              "error": "clang failed for particle_kinetic_energy (exit 1):\nSTDERR:\n/var/folders/g5/r826vymd07df_q2zr26q_n2c0000gn/T/pyblitz_llm_ablation_7o5jli53/live_ollama_ornith_9b_llm_with_facts_and_repair/particle_kinetic_energy_att1_35558/_pyblitz_particle_k"
             },
             {
               "attempt": 3,
@@ -7201,7 +7201,7 @@
               "verify_ok": false,
               "crashed": false,
               "notes": "Accumulate dot product with a single loop. Each element is type-checked for float or int (with overflow detection), extracting the double value directly. Length mismatch and non-finite results trigger deopts. PyList_GET_ITEM avoids bounds checks for known-good indices.",
-              "error": "clang failed for dot_product (exit 1):\nSTDERR:\n/var/folders/g5/r826vymd07df_q2zr26q_n2c0000gn/T/blitzpy_llm_ablation_7o5jli53/live_ollama_qwen4_35b-a3b_llm_with_facts_and_repair/dot_product_att0_16226/_blitzpy_dot_product_fb35a12c363e.c:202"
+              "error": "clang failed for dot_product (exit 1):\nSTDERR:\n/var/folders/g5/r826vymd07df_q2zr26q_n2c0000gn/T/pyblitz_llm_ablation_7o5jli53/live_ollama_qwen4_35b-a3b_llm_with_facts_and_repair/dot_product_att0_16226/_pyblitz_dot_product_fb35a12c363e.c:202"
             },
             {
               "attempt": 2,
@@ -7351,7 +7351,7 @@
               "verify_ok": false,
               "crashed": false,
               "notes": "Iterates over a checked PyList, extracts vx/vy/vz/mass from each dict via PyDict_GetItemString, handles both int and float element types with overflow checks, accumulates kinetic energy inline (no per-particle object allocation), and validates finiteness before returning.",
-              "error": "clang failed for particle_kinetic_energy (exit 1):\nSTDERR:\n/var/folders/g5/r826vymd07df_q2zr26q_n2c0000gn/T/blitzpy_llm_ablation_7o5jli53/live_ollama_qwen4_35b-a3b_llm_with_facts_and_repair/particle_kinetic_energy_att0_51633/_blitzpy_partic"
+              "error": "clang failed for particle_kinetic_energy (exit 1):\nSTDERR:\n/var/folders/g5/r826vymd07df_q2zr26q_n2c0000gn/T/pyblitz_llm_ablation_7o5jli53/live_ollama_qwen4_35b-a3b_llm_with_facts_and_repair/particle_kinetic_energy_att0_51633/_pyblitz_partic"
             },
             {
               "attempt": 2,
@@ -7689,7 +7689,7 @@
               "verify_ok": false,
               "crashed": false,
               "notes": "Pure scalar kernel \u2014 all inputs are native C types (double, int64_t). Single fused loop accumulates abs of logistic-map iteration. fabs() compiles to one instruction on x86-64/SSE2. No PyObject overhead, no memory indirection. Final isfinite guard catches overflow/divergence before returning.",
-              "error": "clang failed for chaos_logistic (exit 1):\nSTDERR:\n/var/folders/g5/r826vymd07df_q2zr26q_n2c0000gn/T/blitzpy_llm_ablation_7o5jli53/live_ollama_qwen4_35b-a3b_llm_with_facts_and_repair/chaos_logistic_att0_35108/_blitzpy_chaos_logistic_8c2f479be"
+              "error": "clang failed for chaos_logistic (exit 1):\nSTDERR:\n/var/folders/g5/r826vymd07df_q2zr26q_n2c0000gn/T/pyblitz_llm_ablation_7o5jli53/live_ollama_qwen4_35b-a3b_llm_with_facts_and_repair/chaos_logistic_att0_35108/_pyblitz_chaos_logistic_8c2f479be"
             },
             {
               "attempt": 2,
@@ -12075,7 +12075,7 @@
               "verify_ok": false,
               "crashed": false,
               "notes": "attempt 0: C syntax/undeclared error (tests clang feedback)",
-              "error": "clang failed for dot_product (exit 1):\nSTDERR:\n/var/folders/g5/r826vymd07df_q2zr26q_n2c0000gn/T/blitzpy_llm_ablation_7o5jli53/sim_syntax_buggy_coder_llm_with_facts_and_repair/dot_product_att0_4559/_blitzpy_dot_product_ab135c5a5801.c:202:25:"
+              "error": "clang failed for dot_product (exit 1):\nSTDERR:\n/var/folders/g5/r826vymd07df_q2zr26q_n2c0000gn/T/pyblitz_llm_ablation_7o5jli53/sim_syntax_buggy_coder_llm_with_facts_and_repair/dot_product_att0_4559/_pyblitz_dot_product_ab135c5a5801.c:202:25:"
             },
             {
               "attempt": 2,
@@ -12165,7 +12165,7 @@
               "verify_ok": false,
               "crashed": false,
               "notes": "attempt 0: C syntax/undeclared error (tests clang feedback)",
-              "error": "clang failed for nbody_energy (exit 1):\nSTDERR:\n/var/folders/g5/r826vymd07df_q2zr26q_n2c0000gn/T/blitzpy_llm_ablation_7o5jli53/sim_syntax_buggy_coder_llm_with_facts_and_repair/nbody_energy_att0_4559/_blitzpy_nbody_energy_e6f152079843.c:208:"
+              "error": "clang failed for nbody_energy (exit 1):\nSTDERR:\n/var/folders/g5/r826vymd07df_q2zr26q_n2c0000gn/T/pyblitz_llm_ablation_7o5jli53/sim_syntax_buggy_coder_llm_with_facts_and_repair/nbody_energy_att0_4559/_pyblitz_nbody_energy_e6f152079843.c:208:"
             },
             {
               "attempt": 2,
@@ -12255,7 +12255,7 @@
               "verify_ok": false,
               "crashed": false,
               "notes": "attempt 0: C syntax/undeclared error (tests clang feedback)",
-              "error": "clang failed for particle_kinetic_energy (exit 1):\nSTDERR:\n/var/folders/g5/r826vymd07df_q2zr26q_n2c0000gn/T/blitzpy_llm_ablation_7o5jli53/sim_syntax_buggy_coder_llm_with_facts_and_repair/particle_kinetic_energy_att0_4559/_blitzpy_particle_k"
+              "error": "clang failed for particle_kinetic_energy (exit 1):\nSTDERR:\n/var/folders/g5/r826vymd07df_q2zr26q_n2c0000gn/T/pyblitz_llm_ablation_7o5jli53/sim_syntax_buggy_coder_llm_with_facts_and_repair/particle_kinetic_energy_att0_4559/_pyblitz_particle_k"
             },
             {
               "attempt": 2,
@@ -12345,7 +12345,7 @@
               "verify_ok": false,
               "crashed": false,
               "notes": "attempt 0: C syntax/undeclared error (tests clang feedback)",
-              "error": "clang failed for particle_pairwise_repulsion (exit 1):\nSTDERR:\n/var/folders/g5/r826vymd07df_q2zr26q_n2c0000gn/T/blitzpy_llm_ablation_7o5jli53/sim_syntax_buggy_coder_llm_with_facts_and_repair/particle_pairwise_repulsion_att0_4559/_blitzpy_pa"
+              "error": "clang failed for particle_pairwise_repulsion (exit 1):\nSTDERR:\n/var/folders/g5/r826vymd07df_q2zr26q_n2c0000gn/T/pyblitz_llm_ablation_7o5jli53/sim_syntax_buggy_coder_llm_with_facts_and_repair/particle_pairwise_repulsion_att0_4559/_pyblitz_pa"
             },
             {
               "attempt": 2,
@@ -12552,7 +12552,7 @@
               "verify_ok": false,
               "crashed": false,
               "notes": "attempt 0: C syntax/undeclared error (tests clang feedback)",
-              "error": "clang failed for float_bench (exit 1):\nSTDERR:\n/var/folders/g5/r826vymd07df_q2zr26q_n2c0000gn/T/blitzpy_llm_ablation_7o5jli53/sim_syntax_buggy_coder_llm_with_facts_and_repair/float_bench_att0_4559/_blitzpy_float_bench_fe7a2ac1cbd8.c:202:25:"
+              "error": "clang failed for float_bench (exit 1):\nSTDERR:\n/var/folders/g5/r826vymd07df_q2zr26q_n2c0000gn/T/pyblitz_llm_ablation_7o5jli53/sim_syntax_buggy_coder_llm_with_facts_and_repair/float_bench_att0_4559/_pyblitz_float_bench_fe7a2ac1cbd8.c:202:25:"
             },
             {
               "attempt": 2,
@@ -12644,7 +12644,7 @@
               "verify_ok": false,
               "crashed": false,
               "notes": "attempt 0: C syntax/undeclared error (tests clang feedback)",
-              "error": "clang failed for chaos_logistic (exit 1):\nSTDERR:\n/var/folders/g5/r826vymd07df_q2zr26q_n2c0000gn/T/blitzpy_llm_ablation_7o5jli53/sim_syntax_buggy_coder_llm_with_facts_and_repair/chaos_logistic_att0_4559/_blitzpy_chaos_logistic_067225dd00dc."
+              "error": "clang failed for chaos_logistic (exit 1):\nSTDERR:\n/var/folders/g5/r826vymd07df_q2zr26q_n2c0000gn/T/pyblitz_llm_ablation_7o5jli53/sim_syntax_buggy_coder_llm_with_facts_and_repair/chaos_logistic_att0_4559/_pyblitz_chaos_logistic_067225dd00dc."
             },
             {
               "attempt": 2,

@@ -32,27 +32,27 @@ MINIMAL_BASELINE = {
     "cpu_count": 12,
     "benchmarks": {
         "dot_product_boxed_100k": {
-            "blitzpy_ms": 0.12,
+            "pyblitz_ms": 0.12,
             "cpython_ms": 3.6,
             "speedup": 30.0,
         },
         "dot_product_zc_100k": {
-            "blitzpy_ms": 0.02,
+            "pyblitz_ms": 0.02,
             "cpython_ms": 5.0,
             "speedup": 250.0,
         },
         "impure_scale_zc_10k": {
-            "blitzpy_ms": 0.004,
+            "pyblitz_ms": 0.004,
             "cpython_ms": 0.48,
             "speedup": 120.0,
         },
         "nbody_energy_zc_1000_8core": {
-            "blitzpy_ms": 0.07,
+            "pyblitz_ms": 0.07,
             "cpython_ms": 105.0,
             "speedup": 1500.0,
         },
         "sum_squares_range_boxed": {
-            "blitzpy_ms": 0.0001,
+            "pyblitz_ms": 0.0001,
             "cpython_ms": 8.0,
             "speedup": 80000.0,
         },
@@ -78,42 +78,42 @@ EXPANDED_BASELINE = {
     },
     "benchmarks": {
         "conv1d_unequal_zc": {
-            "blitzpy_ms": 0.031,
+            "pyblitz_ms": 0.031,
             "cpython_ms": 6.2,
             "speedup": 200.0,
         },
         "float_bench_boxed": {
-            "blitzpy_ms": 0.78,
+            "pyblitz_ms": 0.78,
             "cpython_ms": 24.18,
             "speedup": 31.0,
         },
         "impure_scale_zc_10k": {
-            "blitzpy_ms": 0.0039,
+            "pyblitz_ms": 0.0039,
             "cpython_ms": 0.4875,
             "speedup": 125.0,
         },
         "int_cubic_direct_ns": {
-            "blitzpy_ms": 0.0000385,
+            "pyblitz_ms": 0.0000385,
             "cpython_ms": 0.000096,
             "speedup": 2.49,
         },
         "log_sum_exp_boxed": {
-            "blitzpy_ms": 0.41,
+            "pyblitz_ms": 0.41,
             "cpython_ms": 7.38,
             "speedup": 18.0,
         },
         "nbody_energy_zc_1000_8core": {
-            "blitzpy_ms": 0.069,
+            "pyblitz_ms": 0.069,
             "cpython_ms": 104.91,
             "speedup": 1520.5,
         },
         "spectral_norm_AtAv_zc": {
-            "blitzpy_ms": 0.039,
+            "pyblitz_ms": 0.039,
             "cpython_ms": 10.53,
             "speedup": 270.0,
         },
         "sum_squares_range_boxed": {
-            "blitzpy_ms": 0.00009,
+            "pyblitz_ms": 0.00009,
             "cpython_ms": 7.573,
             "speedup": 84146.13,
         },
@@ -123,19 +123,19 @@ EXPANDED_BASELINE = {
 MOCK_BASELINES = {
     "axis2_steady_state": {
         "geomean_speedup_boxed_compute": {
-            "blitzpy_boxed": 52.1,
+            "pyblitz_boxed": 52.1,
             "pypy": 13.8,
             "numba_unmodified": 8.85,
         },
         "geomean_speedup_zerocopy": {
-            "blitzpy_zerocopy": 259.9,
+            "pyblitz_zerocopy": 259.9,
             "numba_numpy": 78.5,
             "cython_typed": 80.2,
         },
     },
     "axis4_adversarial_traps": {
         "summary": {
-            "blitzpy_boxed": {
+            "pyblitz_boxed": {
                 "passed": 45,
                 "total_traps": 45,
                 "silent_wrong_result": 0,
@@ -148,9 +148,9 @@ TEMPLATE_README = """# Example Header
 
 Intro text before metrics.
 
-<!-- BLITZPY_METRICS_START -->
+<!-- PYBLITZ_METRICS_START -->
 placeholder
-<!-- BLITZPY_METRICS_END -->
+<!-- PYBLITZ_METRICS_END -->
 
 Footer text after metrics.
 """
@@ -164,7 +164,7 @@ class TestReadmeMetricsScript(unittest.TestCase):
     def test_minimal_schema_without_summary(self) -> None:
         block = self.mod.render_metrics_block(
             baseline_data=MINIMAL_BASELINE,
-            blitzpy_results=None,
+            pyblitz_results=None,
             baselines_results=None,
             tests_dir=None,
         )
@@ -187,7 +187,7 @@ class TestReadmeMetricsScript(unittest.TestCase):
     def test_expanded_schema_with_summary_and_baselines(self) -> None:
         block = self.mod.render_metrics_block(
             baseline_data=EXPANDED_BASELINE,
-            blitzpy_results=None,
+            pyblitz_results=None,
             baselines_results=MOCK_BASELINES,
             tests_dir=None,
         )
@@ -245,7 +245,7 @@ class TestReadmeMetricsScript(unittest.TestCase):
     def test_direct_scalar_ns_without_summary(self) -> None:
         data_ms = json.loads(json.dumps(MINIMAL_BASELINE))
         data_ms["benchmarks"]["int_cubic_direct_ns"] = {
-            "blitzpy_ms": 0.000042,
+            "pyblitz_ms": 0.000042,
             "cpython_ms": 0.000105,
             "speedup": 2.5,
         }
@@ -255,7 +255,7 @@ class TestReadmeMetricsScript(unittest.TestCase):
 
         data_ns = json.loads(json.dumps(MINIMAL_BASELINE))
         data_ns["benchmarks"]["int_cubic_direct_ns"] = {
-            "blitzpy_ns": 39.2,
+            "pyblitz_ns": 39.2,
             "cpython_ns": 98.0,
             "speedup": 2.5,
         }
@@ -274,7 +274,7 @@ class TestReadmeMetricsScript(unittest.TestCase):
             with patch.object(sys, "stderr", err_buf):
                 rc = self.mod.main(["--readme", str(readme), "--baseline", str(baseline)])
             self.assertEqual(rc, 1)
-            self.assertIn("BLITZPY_METRICS_START", err_buf.getvalue())
+            self.assertIn("PYBLITZ_METRICS_START", err_buf.getvalue())
 
     def test_repo_readme_passes_check_and_has_new_ux_docs(self) -> None:
         proc = subprocess.run(
@@ -289,16 +289,16 @@ class TestReadmeMetricsScript(unittest.TestCase):
             msg=f"README metrics check failed:\nstdout={proc.stdout}\nstderr={proc.stderr}",
         )
         readme_text = README_PATH.read_text(encoding="utf-8")
-        self.assertIn("<!-- BLITZPY_METRICS_START -->", readme_text)
-        self.assertIn("<!-- BLITZPY_METRICS_END -->", readme_text)
-        self.assertIn("import blitzpy.auto", readme_text)
-        self.assertIn("@blitzpy.jit", readme_text)
-        self.assertIn("blitzpy.accelerate(", readme_text)
-        self.assertIn("blitzpy.enable(", readme_text)
-        self.assertIn("blitzpy.disable(", readme_text)
-        self.assertIn("blitzpy.status()", readme_text)
-        self.assertIn("blitzpy.stats()", readme_text)
-        self.assertIn("blitzpy install-hooks", readme_text)
+        self.assertIn("<!-- PYBLITZ_METRICS_START -->", readme_text)
+        self.assertIn("<!-- PYBLITZ_METRICS_END -->", readme_text)
+        self.assertIn("import pyblitz.auto", readme_text)
+        self.assertIn("@pyblitz.jit", readme_text)
+        self.assertIn("pyblitz.accelerate(", readme_text)
+        self.assertIn("pyblitz.enable(", readme_text)
+        self.assertIn("pyblitz.disable(", readme_text)
+        self.assertIn("pyblitz.status()", readme_text)
+        self.assertIn("pyblitz.stats()", readme_text)
+        self.assertIn("pyblitz install-hooks", readme_text)
         self.assertIn("python3 scripts/update_readme_metrics.py", readme_text)
 
 

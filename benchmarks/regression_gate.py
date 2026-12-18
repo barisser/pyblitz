@@ -1,4 +1,4 @@
-"""Every-improvement CI & performance regression gate (`blitzpy check`).
+"""Every-improvement CI & performance regression gate (`pyblitz check`).
 
 Runs 3 mandatory gates on every compiler change:
   1. Full unit, safety, trap, AOT tamper, and multi-thread/process concurrency test suite.
@@ -7,9 +7,9 @@ Runs 3 mandatory gates on every compiler change:
      compared against `benchmarks/baseline_gate.json`, failing if any kernel regresses beyond threshold.
 
 Usage:
-    python3 -m blitzpy check
-    python3 -m blitzpy check --max-regression-pct 25
-    python3 -m blitzpy check --update-baseline
+    python3 -m pyblitz check
+    python3 -m pyblitz check --max-regression-pct 25
+    python3 -m pyblitz check --update-baseline
 """
 
 from __future__ import annotations
@@ -28,9 +28,9 @@ import sys
 import time
 from typing import Any
 
-from blitzpy import PackedRecords, SpeculativeCompiler
-from blitzpy.verifier import verify_compiled_function
-from blitzpy.workloads import (
+from pyblitz import PackedRecords, SpeculativeCompiler
+from pyblitz.verifier import verify_compiled_function
+from pyblitz.workloads import (
     dot_product,
     impure_scale_in_place,
     int_cubic,
@@ -276,7 +276,7 @@ def _stage3_perf_benchmarks(cache_dir: Path, rebuild: bool) -> dict[str, dict[st
         cf_ms = _median_ms(cf_fn, args, cf_iters, samples=5, mutate_arg0=mut)
         metrics[name] = {
             "cpython_ms": round(py_ms, 5),
-            "blitzpy_ms": round(cf_ms, 5),
+            "pyblitz_ms": round(cf_ms, 5),
             "speedup": round(py_ms / cf_ms, 2) if cf_ms > 0 else 0.0,
         }
 
@@ -286,9 +286,9 @@ def _stage3_perf_benchmarks(cache_dir: Path, rebuild: bool) -> dict[str, dict[st
     cf_cubic_ms = _median_direct_1arg_ms(native_cubic, 7, iters=200_000, samples=5)
     metrics["int_cubic_direct_ns"] = {
         "cpython_ms": round(py_cubic_ms, 7),
-        "blitzpy_ms": round(cf_cubic_ms, 7),
+        "pyblitz_ms": round(cf_cubic_ms, 7),
         "cpython_ns": round(py_cubic_ms * 1_000_000.0, 2),
-        "blitzpy_ns": round(cf_cubic_ms * 1_000_000.0, 2),
+        "pyblitz_ns": round(cf_cubic_ms * 1_000_000.0, 2),
         "speedup": round(py_cubic_ms / cf_cubic_ms, 2) if cf_cubic_ms > 0 else 0.0,
     }
 
@@ -301,7 +301,7 @@ def _stage3_perf_benchmarks(cache_dir: Path, rebuild: bool) -> dict[str, dict[st
     mt_ms = _median_ms(mt_dot, (), iters=5, samples=3)
     metrics["mt_4threads_16x_dot_zc"] = {
         "cpython_ms": round(metrics["dot_product_zc_100k"]["cpython_ms"] * 16.0, 5),
-        "blitzpy_ms": round(mt_ms, 5),
+        "pyblitz_ms": round(mt_ms, 5),
         "speedup": round((metrics["dot_product_zc_100k"]["cpython_ms"] * 16.0) / mt_ms, 2) if mt_ms > 0 else 0.0,
     }
     return metrics
@@ -329,10 +329,10 @@ def _compute_summary(
     peak_zc_name, peak_zc_sp = max(zc_entries, key=lambda kv: kv[1]) if zc_entries else ("", 0.0)
 
     cubic_m = benchmarks.get("int_cubic_direct_ns", {})
-    if "blitzpy_ns" in cubic_m:
-        direct_ns = round(float(cubic_m["blitzpy_ns"]), 2)
-    elif "blitzpy_ms" in cubic_m:
-        direct_ns = round(float(cubic_m["blitzpy_ms"]) * 1_000_000.0, 2)
+    if "pyblitz_ns" in cubic_m:
+        direct_ns = round(float(cubic_m["pyblitz_ns"]), 2)
+    elif "pyblitz_ms" in cubic_m:
+        direct_ns = round(float(cubic_m["pyblitz_ms"]) * 1_000_000.0, 2)
     else:
         direct_ns = None
 
@@ -370,7 +370,7 @@ def _render_markdown_summary(
 ) -> str:
     status_badge = "PASS" if overall_ok else "FAIL"
     lines: list[str] = [
-        f"## blitzpy Regression Gate: **{status_badge}**",
+        f"## pyblitz Regression Gate: **{status_badge}**",
         "",
         f"- **Platform:** `{platform.system()}-{platform.machine()}` | **Python:** `{sys.version.split()[0]}` | **CPUs:** `{os.cpu_count()}`",
         f"- **Stage 1 (Unit Tests):** {stage1_status}",
@@ -428,10 +428,10 @@ def run_regression_gate(
     json_out: str | Path | None = None,
     markdown_summary: str | Path | None = None,
 ) -> int:
-    cache_dir = REPO_ROOT / ".blitzpy_cache"
+    cache_dir = REPO_ROOT / ".pyblitz_cache"
     print("=" * 100)
     print(
-        f"  BLITZPY IMPROVEMENT REGRESSION GATE  "
+        f"  PYBLITZ IMPROVEMENT REGRESSION GATE  "
         f"(Python {sys.version.split()[0]}, {platform.system()}-{platform.machine()})"
     )
     print("=" * 100)
@@ -479,11 +479,11 @@ def run_regression_gate(
     base_metrics = (baseline_data or {}).get("benchmarks", {})
 
     for name, cur in current.items():
-        c_ms = cur["blitzpy_ms"]
+        c_ms = cur["pyblitz_ms"]
         sp = cur["speedup"]
         b = base_metrics.get(name)
-        if b and b.get("blitzpy_ms", 0) > 0:
-            b_ms = float(b["blitzpy_ms"])
+        if b and b.get("pyblitz_ms", 0) > 0:
+            b_ms = float(b["pyblitz_ms"])
             # Guard ultra-fast sub-10us kernels with a 0.010ms absolute noise floor
             noise_floor_ms = 0.010
             delta_pct = ((c_ms - b_ms) / max(b_ms, noise_floor_ms)) * 100.0
@@ -593,7 +593,7 @@ def run_regression_gate(
         print(f"  Wrote Markdown summary to {md_p}")
 
     print("\n" + "=" * 100)
-    print(f"  BLITZPY CHECK RESULT: {'PASS' if overall_ok else 'FAIL'}")
+    print(f"  PYBLITZ CHECK RESULT: {'PASS' if overall_ok else 'FAIL'}")
     print("=" * 100)
     return 0 if overall_ok else 1
 
@@ -601,7 +601,7 @@ def run_regression_gate(
 if __name__ == "__main__":
     import argparse
 
-    ap = argparse.ArgumentParser(description="Run blitzpy improvement regression gate")
+    ap = argparse.ArgumentParser(description="Run pyblitz improvement regression gate")
     ap.add_argument("--max-regression-pct", type=float, default=25.0)
     ap.add_argument("--update-baseline", action="store_true")
     ap.add_argument("--rebuild", action="store_true")

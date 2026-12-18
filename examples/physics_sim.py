@@ -1,12 +1,12 @@
 """Standalone physics simulation script runnable via:
-    blitzpy run examples/physics_sim.py
+    pyblitz run examples/physics_sim.py
 """
 
 from array import array
 import math
 import random
 
-from blitzpy.packed import PackedRecords
+from pyblitz.packed import PackedRecords
 
 
 def inv_dist(dx, dy, dz):

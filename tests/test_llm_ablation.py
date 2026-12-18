@@ -12,7 +12,7 @@ from benchmarks.llm_ablation import (
     run_ablation_suite,
     run_runtime_canary_probe,
 )
-from blitzpy.ai_planner import (
+from pyblitz.ai_planner import (
     AblationMode,
     LiveLLMPlanner,
     OfflineStaticAIPlanner,
@@ -22,9 +22,9 @@ from blitzpy.ai_planner import (
     create_planner,
     detect_available_live_llms,
 )
-from blitzpy.models import GatePolicy
-from blitzpy.static_analyzer import analyze_function
-from blitzpy.workloads import (
+from pyblitz.models import GatePolicy
+from pyblitz.static_analyzer import analyze_function
+from pyblitz.workloads import (
     build_workloads,
     dot_product,
     dynamic_eval_compute,

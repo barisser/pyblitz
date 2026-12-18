@@ -4,22 +4,22 @@ set -euo pipefail
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
 
-PYTHON="${BLITZPY_PYTHON:-python3}"
+PYTHON="${PYBLITZ_PYTHON:-python3}"
 
 echo "================================================================================"
-echo "  blitzpy pre-commit check"
-echo "  - Full suite : BLITZPY_FULL_PRECOMMIT=1 git commit ..."
+echo "  pyblitz pre-commit check"
+echo "  - Full suite : PYBLITZ_FULL_PRECOMMIT=1 git commit ..."
 echo "  - Bypass     : git commit --no-verify"
 echo "================================================================================"
 
-if [ "${BLITZPY_FULL_PRECOMMIT:-0}" = "1" ]; then
-    echo "[pre-commit] BLITZPY_FULL_PRECOMMIT=1 -> running full 'python3 -m blitzpy check'..."
-    "$PYTHON" -m blitzpy check
+if [ "${PYBLITZ_FULL_PRECOMMIT:-0}" = "1" ]; then
+    echo "[pre-commit] PYBLITZ_FULL_PRECOMMIT=1 -> running full 'python3 -m pyblitz check'..."
+    "$PYTHON" -m pyblitz check
     exit 0
 fi
 
-echo "[pre-commit] Running fast soundness + speed regression gate (blitzpy check --skip-tests)..."
-"$PYTHON" -m blitzpy check --skip-tests
+echo "[pre-commit] Running fast soundness + speed regression gate (pyblitz check --skip-tests)..."
+"$PYTHON" -m pyblitz check --skip-tests
 
 MODIFIED_TESTS=()
 while IFS= read -r f; do
@@ -32,7 +32,7 @@ if [ "${#MODIFIED_TESTS[@]}" -gt 0 ]; then
     echo "[pre-commit] Running targeted unit tests for staged test files: ${MODIFIED_TESTS[*]}"
     "$PYTHON" -m unittest -v "${MODIFIED_TESTS[@]}"
 else
-    echo "[pre-commit] No staged tests/test_*.py files (set BLITZPY_FULL_PRECOMMIT=1 to run full unittest suite)."
+    echo "[pre-commit] No staged tests/test_*.py files (set PYBLITZ_FULL_PRECOMMIT=1 to run full unittest suite)."
 fi
 
 echo "[pre-commit] All pre-commit checks PASSED."

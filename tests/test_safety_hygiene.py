@@ -14,11 +14,11 @@ import tempfile
 import unittest
 
 from benchmarks.pyperf_suite import log_sum_exp
-from blitzpy.compiler import SpeculativeCompiler
-from blitzpy.models import GatePolicy
-from blitzpy.native_builder import get_platform_arch_flags
-from blitzpy.static_analyzer import analyze_function
-from blitzpy.workloads import (
+from pyblitz.compiler import SpeculativeCompiler
+from pyblitz.models import GatePolicy
+from pyblitz.native_builder import get_platform_arch_flags
+from pyblitz.static_analyzer import analyze_function
+from pyblitz.workloads import (
     impure_scale_in_place,
     int_cubic,
     inv_dist,
@@ -238,8 +238,8 @@ class TestGatedCPreambleEmission(unittest.TestCase):
         for fn, sample_args in ((int_cubic, (7,)), (sum_squares_range, (0, 100))):
             cf = self.compiler.compile_function(fn)
             src = cf.c_source or ""
-            self.assertNotIn("_blitzpy_pool_run", src, f"{fn.__name__} should not emit spin pool runtime")
-            self.assertNotIn("_blitzpy_fast_exp", src, f"{fn.__name__} should not emit SIMD math helpers")
+            self.assertNotIn("_pyblitz_pool_run", src, f"{fn.__name__} should not emit spin pool runtime")
+            self.assertNotIn("_pyblitz_fast_exp", src, f"{fn.__name__} should not emit SIMD math helpers")
             self.assertNotIn("arm_neon.h", src, f"{fn.__name__} should not pull in <arm_neon.h>")
             self.assertLess(len(src.splitlines()), 800, f"{fn.__name__} generated C should stay lean")
             self.assertEqual(cf(*sample_args), fn(*sample_args))
@@ -247,8 +247,8 @@ class TestGatedCPreambleEmission(unittest.TestCase):
     def test_parallel_kernel_emits_spin_pool_only(self) -> None:
         cf = self.compiler.compile_function(nbody_energy, helper_functions={"inv_dist": inv_dist})
         src = cf.c_source or ""
-        self.assertIn("_blitzpy_pool_run", src)
-        self.assertNotIn("_blitzpy_fast_exp", src)
+        self.assertIn("_pyblitz_pool_run", src)
+        self.assertNotIn("_pyblitz_fast_exp", src)
         xs = [0.0, 1.0, 2.0, 3.0]
         ys = [0.5, 1.5, 2.5, 3.5]
         zs = [1.0, 0.0, 1.0, 0.0]
@@ -264,15 +264,15 @@ class TestGatedCPreambleEmission(unittest.TestCase):
 
         cf = self.compiler.compile_function(seq_exp_recurrence)
         src = cf.c_source or ""
-        self.assertIn("_blitzpy_fast_exp", src)
-        self.assertNotIn("_blitzpy_pool_run", src)
+        self.assertIn("_pyblitz_fast_exp", src)
+        self.assertNotIn("_pyblitz_pool_run", src)
         self.assertAlmostEqual(cf(0.75, 20), seq_exp_recurrence(0.75, 20), places=9)
 
         # log_sum_exp uses both SIMD math and the spin pool for multi-core online LSE
         cf_lse = self.compiler.compile_function(log_sum_exp)
         src_lse = cf_lse.c_source or ""
-        self.assertIn("_blitzpy_fast_exp", src_lse)
-        self.assertIn("_blitzpy_pool_run", src_lse)
+        self.assertIn("_pyblitz_fast_exp", src_lse)
+        self.assertIn("_pyblitz_pool_run", src_lse)
         xs = [0.1 * i for i in range(64)]
         self.assertAlmostEqual(cf_lse(xs), log_sum_exp(xs), places=8)
 

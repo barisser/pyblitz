@@ -1,4 +1,4 @@
-"""Allow running `python3 -m blitzpy ...`."""
+"""Allow running `python3 -m pyblitz ...`."""
 
 from .cli import main
 

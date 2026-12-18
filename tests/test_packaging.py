@@ -1,4 +1,4 @@
-"""Packaging, metadata, CLI version, and installed-wheel safety tests for blitzpy."""
+"""Packaging, metadata, CLI version, and installed-wheel safety tests for pyblitz."""
 
 from __future__ import annotations
 
@@ -13,10 +13,10 @@ import tomllib
 import unittest
 from unittest.mock import patch
 
-import blitzpy
-from blitzpy._version import __version__
-from blitzpy.cli import main as cli_main
-from blitzpy.native_builder import resolve_cache_dir
+import pyblitz
+from pyblitz._version import __version__
+from pyblitz.cli import main as cli_main
+from pyblitz.native_builder import resolve_cache_dir
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -28,23 +28,23 @@ class TestPackaging(unittest.TestCase):
         data = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
 
         proj = data["project"]
-        self.assertEqual(proj["name"], "blitzpy")
+        self.assertEqual(proj["name"], "pyblitz")
         self.assertIn("version", proj.get("dynamic", []))
         self.assertEqual(proj["dependencies"], [])
-        self.assertEqual(proj["scripts"]["blitzpy"], "blitzpy.cli:main")
+        self.assertEqual(proj["scripts"]["pyblitz"], "pyblitz.cli:main")
         self.assertIn("Homepage", proj["urls"])
         self.assertIn("Repository", proj["urls"])
 
-        self.assertEqual(blitzpy.__version__, __version__)
-        self.assertRegex(blitzpy.__version__, r"^\d+\.\d+\.\d+")
+        self.assertEqual(pyblitz.__version__, __version__)
+        self.assertRegex(pyblitz.__version__, r"^\d+\.\d+\.\d+")
 
     def test_py_typed_marker_present(self) -> None:
-        py_typed = Path(blitzpy.__file__).resolve().parent / "py.typed"
+        py_typed = Path(pyblitz.__file__).resolve().parent / "py.typed"
         self.assertTrue(py_typed.is_file(), f"Missing PEP 561 marker at {py_typed}")
 
     def test_cli_version_flag(self) -> None:
         proc = subprocess.run(
-            [sys.executable, "-m", "blitzpy", "--version"],
+            [sys.executable, "-m", "pyblitz", "--version"],
             capture_output=True,
             text=True,
             timeout=15,
@@ -58,16 +58,16 @@ class TestPackaging(unittest.TestCase):
             self.assertEqual(resolve_cache_dir(explicit), explicit)
 
             env_target = Path(tmp) / "env_cache"
-            with patch.dict(os.environ, {"BLITZPY_CACHE_DIR": str(env_target)}):
+            with patch.dict(os.environ, {"PYBLITZ_CACHE_DIR": str(env_target)}):
                 self.assertEqual(resolve_cache_dir(), env_target)
 
             with (
-                patch.dict(os.environ, {"BLITZPY_CACHE_DIR": ""}),
-                patch("blitzpy.native_builder.os.access", return_value=False),
+                patch.dict(os.environ, {"PYBLITZ_CACHE_DIR": ""}),
+                patch("pyblitz.native_builder.os.access", return_value=False),
             ):
                 fallback = resolve_cache_dir()
                 self.assertTrue(str(fallback).startswith(tempfile.gettempdir()))
-                self.assertIn("blitzpy_cache", fallback.name)
+                self.assertIn("pyblitz_cache", fallback.name)
 
     def test_cli_check_graceful_error_when_benchmarks_not_installed(self) -> None:
         real_import = builtins.__import__
@@ -85,7 +85,7 @@ class TestPackaging(unittest.TestCase):
             rc = cli_main(["check"])
 
         self.assertEqual(rc, 2)
-        self.assertIn("blitzpy bench", stderr_buf.getvalue())
+        self.assertIn("pyblitz bench", stderr_buf.getvalue())
 
 
 if __name__ == "__main__":

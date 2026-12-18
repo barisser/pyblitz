@@ -1,4 +1,4 @@
-"""CLI runner for the blitzpy real compiler baselines benchmark suite.
+"""CLI runner for the pyblitz real compiler baselines benchmark suite.
 
 Usage:
     .bench_venv/bin/python -m benchmarks.run_baselines [--quick] [--rebuild] [--output PATH]
@@ -31,7 +31,7 @@ def _fmt_ms(val: float | None) -> str:
 def print_summary_tables(report: dict[str, Any]) -> None:
     env = report["environment"]
     print("=" * 112)
-    print("  BLITZPY REAL COMPILER BASELINES BENCHMARK SUITE")
+    print("  PYBLITZ REAL COMPILER BASELINES BENCHMARK SUITE")
     print(f"  Host: {env['cpu']} ({env['cpu_cores']} cores, {env['ram_gb']} GB) | {env['os']}")
     print(f"  Python: {env['python_version']} | Versions: {env['versions']}")
     print("=" * 112)
@@ -54,7 +54,7 @@ def print_summary_tables(report: dict[str, Any]) -> None:
     # Axis 2a: Steady-state boxed speedups
     print("\n[AXIS 2A] STEADY-STATE SPEEDUP VS CPYTHON 3.12 (UNMODIFIED BOXED INPUTS)")
     print("-" * 112)
-    cols = ["blitzpy_boxed", "cython_unmodified", "mypyc_unmodified", "numba_unmodified", "pypy", "cpython_314", "mypyc_typed"]
+    cols = ["pyblitz_boxed", "cython_unmodified", "mypyc_unmodified", "numba_unmodified", "pypy", "cpython_314", "mypyc_typed"]
     header = f"{'Workload':<28} {'CP3.12':>9} " + " ".join(f"{c[:10]:>10}" for c in cols)
     print(header)
     print("-" * 112)
@@ -70,13 +70,13 @@ def print_summary_tables(report: dict[str, Any]) -> None:
     # Axis 2b: Steady-state zero-copy speedups
     print("\n[AXIS 2B] STEADY-STATE SPEEDUP VS CPYTHON 3.12 (ZERO-COPY LAYOUTS)")
     print("-" * 112)
-    zc_cols = ["blitzpy_zerocopy", "hand_c", "numba_numpy", "cython_typed"]
+    zc_cols = ["pyblitz_zerocopy", "hand_c", "numba_numpy", "cython_typed"]
     print(f"{'Workload (Zero-Copy)':<36} {'CP3.12':>9} " + " ".join(f"{c:>16}" for c in zc_cols) + f" {'BP/HandC':>10}")
     print("-" * 112)
     for label, row in report["axis2_steady_state"]["zerocopy"].items():
         sp = row["speedups_vs_cpython"]
         vals = " ".join(f"{_fmt_sp(sp.get(c)):>16}" for c in zc_cols)
-        ratio = f"{row['blitzpy_vs_hand_c_ratio']:.2f}x" if row["blitzpy_vs_hand_c_ratio"] else "   —   "
+        ratio = f"{row['pyblitz_vs_hand_c_ratio']:.2f}x" if row["pyblitz_vs_hand_c_ratio"] else "   —   "
         print(f"{label:<36} {_fmt_ms(row['cpython_312_ms']):>9} {vals} {ratio:>10}")
 
     # Axis 3: Startup / Warmup
@@ -105,7 +105,7 @@ def print_summary_tables(report: dict[str, Any]) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run blitzpy real compiler baselines benchmark suite.")
+    parser = argparse.ArgumentParser(description="Run pyblitz real compiler baselines benchmark suite.")
     parser.add_argument("--quick", action="store_true", help="Run scaled-down fast mode for smoke testing.")
     parser.add_argument("--rebuild", action="store_true", help="Force rebuild of all native baseline extensions.")
     parser.add_argument(

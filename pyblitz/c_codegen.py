@@ -660,7 +660,7 @@ class _NativeExprEmitter:
         for p in list_params:
             vt = self._next_tmp(f"tv_{p}")
             st = self._next_tmp(f"tst_{p}")
-            self._emit(f"double {vt}; ExecStatus {st} = _blitzpy_unbox_f64_slow({item_ptrs[p]}[{ivar}], &{vt});")
+            self._emit(f"double {vt}; ExecStatus {st} = _pyblitz_unbox_f64_slow({item_ptrs[p]}[{ivar}], &{vt});")
             self._emit(f"if (__builtin_expect({st} != EXEC_OK, 0)) return {st};")
             tail_expr = tail_expr.replace(f"_buf_{p}[{ivar}]", vt)
         self._emit(f"{acc} += {tail_expr};")
@@ -877,7 +877,7 @@ class _NativeExprEmitter:
                 if isinstance(node.op, ast.Pow):
                     pst = self._next_tmp("pst")
                     self._emit(
-                        f"ExecStatus {pst} = _blitzpy_ipow_checked((int64_t)({lval}), (int64_t)({rval}), &{tmp});"
+                        f"ExecStatus {pst} = _pyblitz_ipow_checked((int64_t)({lval}), (int64_t)({rval}), &{tmp});"
                     )
                     self._emit(f"if (__builtin_expect({pst} != EXEC_OK, 0)) return {pst};")
                     return tmp, "i64"
@@ -909,7 +909,7 @@ class _NativeExprEmitter:
                     etmp = self._next_tmp("pe")
                     self._emit(f"int64_t {etmp} = (int64_t)({rval});")
                     self._emit(f"if (__builtin_expect({etmp} < 0, 0)) return DEOPT_NUMERIC;")
-                    return f"_blitzpy_ipow_fast((int64_t)({lval}), {etmp})", "i64"
+                    return f"_pyblitz_ipow_fast((int64_t)({lval}), {etmp})", "i64"
                 if isinstance(node.op, ast.FloorDiv):
                     la = self._next_tmp("fda")
                     rb = self._next_tmp("fdb")
@@ -998,7 +998,7 @@ class _NativeExprEmitter:
                             self._emit(f"int64_t {la} = (int64_t)({lval}); int64_t {rb} = (int64_t)({rval});")
                             self._emit(f"if (__builtin_expect({rb} == 0, 0)) return DEOPT_NUMERIC;")
                             self._emit(
-                                f"int64_t {rem} = __builtin_expect(({la} | {rb}) >= 0, 1) ? (int64_t)((uint64_t){la} % (uint64_t){rb}) : _blitzpy_mod_zero_slow({la}, {rb});"
+                                f"int64_t {rem} = __builtin_expect(({la} | {rb}) >= 0, 1) ? (int64_t)((uint64_t){la} % (uint64_t){rb}) : _pyblitz_mod_zero_slow({la}, {rb});"
                             )
                             return f"({rem} {cmp_s} 0)", "i64"
                         atmp = self._next_tmp("fma")
@@ -1168,7 +1168,7 @@ class _NativeExprEmitter:
                     self._emit(f"if (__builtin_expect(isinf({mtmp}), 0)) return DEOPT_NUMERIC;")
                     return f"sin({mtmp})", "f64"
                 if self.use_fast_math:
-                    return f"_blitzpy_fast_sin((double)({a}))", "f64"
+                    return f"_pyblitz_fast_sin((double)({a}))", "f64"
                 return f"sin((double)({a}))", "f64"
             if cname in ("cos", "math.cos") and len(node.args) == 1:
                 overrides = getattr(self, "_math_call_overrides", None)
@@ -1181,7 +1181,7 @@ class _NativeExprEmitter:
                     self._emit(f"if (__builtin_expect(isinf({mtmp}), 0)) return DEOPT_NUMERIC;")
                     return f"cos({mtmp})", "f64"
                 if self.use_fast_math:
-                    return f"_blitzpy_fast_cos((double)({a}))", "f64"
+                    return f"_pyblitz_fast_cos((double)({a}))", "f64"
                 return f"cos((double)({a}))", "f64"
             if cname in ("exp", "math.exp") and len(node.args) == 1:
                 a, _ = self.emit_expr(node.args[0])
@@ -1193,7 +1193,7 @@ class _NativeExprEmitter:
                     self._emit(f"if (__builtin_expect(isinf({rtmp}) && !isinf({mtmp}), 0)) return DEOPT_NUMERIC;")
                     return rtmp, "f64"
                 if self.use_fast_math:
-                    return f"_blitzpy_fast_exp((double)({a}))", "f64"
+                    return f"_pyblitz_fast_exp((double)({a}))", "f64"
                 return f"exp((double)({a}))", "f64"
             if cname in ("log", "math.log") and len(node.args) in (1, 2):
                 a, _ = self.emit_expr(node.args[0])
@@ -1204,7 +1204,7 @@ class _NativeExprEmitter:
                         self._emit(f"if (__builtin_expect({mtmp} <= 0.0, 0)) return DEOPT_NUMERIC;")
                         return f"log({mtmp})", "f64"
                     if self.use_fast_math:
-                        return f"_blitzpy_fast_log((double)({a}))", "f64"
+                        return f"_pyblitz_fast_log((double)({a}))", "f64"
                     return f"log((double)({a}))", "f64"
                 b, _ = self.emit_expr(node.args[1])
                 if self.tier == 2:
@@ -1214,7 +1214,7 @@ class _NativeExprEmitter:
                     self._emit(f"if (__builtin_expect({mtmp} <= 0.0 || {btmp} <= 0.0 || {btmp} == 1.0, 0)) return DEOPT_NUMERIC;")
                     return f"(log({mtmp}) / log({btmp}))", "f64"
                 if self.use_fast_math:
-                    return f"(_blitzpy_fast_log((double)({a})) / _blitzpy_fast_log((double)({b})))", "f64"
+                    return f"(_pyblitz_fast_log((double)({a})) / _pyblitz_fast_log((double)({b})))", "f64"
                 return f"(log((double)({a})) / log((double)({b})))", "f64"
             if cname in ("math.fabs", "fabs") and len(node.args) == 1:
                 a, _ = self.emit_expr(node.args[0])
@@ -2553,7 +2553,7 @@ def _append_kernel_call_and_box(
             w.append("    }")
         w.append("    if (_st == EXEC_OK) {")
         if is_zerocopy:
-            w.append("        BLITZPY_STAT_INC(_stat_zerocopy_hits);")
+            w.append("        PYBLITZ_STAT_INC(_stat_zerocopy_hits);")
         w.append("        PyObject *_lst = PyList_New(_out_len);")
         w.append("        if (!_lst) { free(_out_buf); _st = EXEC_PYERR; }")
         w.append("        else {")
@@ -2583,7 +2583,7 @@ def _append_kernel_call_and_box(
         w.append("    if (_st == EXEC_OK && !isfinite(_res)) { _st = DEOPT_NUMERIC; }")
     w.append("    if (_st == EXEC_OK) {")
     if is_zerocopy:
-        w.append("        BLITZPY_STAT_INC(_stat_zerocopy_hits);")
+        w.append("        PYBLITZ_STAT_INC(_stat_zerocopy_hits);")
     if return_type == "i64":
         w.append("        *out_obj = PyLong_FromLongLong((long long)_res);")
     else:
@@ -3111,8 +3111,8 @@ static ExecStatus _tier2_kernel_slice({slice_params}) {{
 typedef struct {{
 {struct_fields}
     _Atomic int64_t cursor;
-    int64_t partials[BLITZPY_MAX_THREADS];
-    ExecStatus statuses[BLITZPY_MAX_THREADS];
+    int64_t partials[PYBLITZ_MAX_THREADS];
+    ExecStatus statuses[PYBLITZ_MAX_THREADS];
 }} _tier2_ParCtx;
 
 static void _tier2_trampoline(void *vctx, int tid, int nt) {{
@@ -3123,7 +3123,7 @@ static void _tier2_trampoline(void *vctx, int tid, int nt) {{
 
 static ExecStatus _tier2_kernel({', '.join(k_params)}) {{
 {chr(10).join(pre_emitter.render_lines())}
-    const int64_t __par_margin = (int64_t)(BLITZPY_MAX_THREADS * 32 + 64);
+    const int64_t __par_margin = (int64_t)(PYBLITZ_MAX_THREADS * 32 + 64);
     if (__par_stop <= __par_start ||
         __par_start > INT64_MAX - __par_margin ||
         __par_stop > INT64_MAX - __par_margin) {{
@@ -3137,12 +3137,12 @@ static ExecStatus _tier2_kernel({', '.join(k_params)}) {{
     _tier2_ParCtx ctx;
 {ctx_init}
     atomic_init(&ctx.cursor, (int64_t)0);
-    int req_nt = (__par_span < (unsigned __int128)256ULL) ? 8 : BLITZPY_MAX_THREADS;
+    int req_nt = (__par_span < (unsigned __int128)256ULL) ? 8 : PYBLITZ_MAX_THREADS;
     int nt = 1;
     Py_BEGIN_ALLOW_THREADS
-    nt = _blitzpy_pool_run(_tier2_trampoline, &ctx, req_nt);
+    nt = _pyblitz_pool_run(_tier2_trampoline, &ctx, req_nt);
     Py_END_ALLOW_THREADS
-    BLITZPY_STAT_INC(_stat_parallel_hits);
+    PYBLITZ_STAT_INC(_stat_parallel_hits);
     int64_t _acc = 0;
     for (int _t = 0; _t < nt; _t++) {{
         if (ctx.statuses[_t] != EXEC_OK) return ctx.statuses[_t];
@@ -3483,44 +3483,44 @@ def _emit_tier1_atomic_inplace(
     w: list[str] = []
     if fast_ok:
         w.append("""
-static _Thread_local double *_blitzpy_tls_f64_buf = NULL;
-static _Thread_local Py_ssize_t _blitzpy_tls_f64_cap = 0;
-static _Thread_local PyObject **_blitzpy_tls_obj_buf = NULL;
-static _Thread_local Py_ssize_t _blitzpy_tls_obj_cap = 0;
+static _Thread_local double *_pyblitz_tls_f64_buf = NULL;
+static _Thread_local Py_ssize_t _pyblitz_tls_f64_cap = 0;
+static _Thread_local PyObject **_pyblitz_tls_obj_buf = NULL;
+static _Thread_local Py_ssize_t _pyblitz_tls_obj_cap = 0;
 
-static inline double *_blitzpy_acquire_tls_f64(Py_ssize_t n, int *is_heap_temp) {
+static inline double *_pyblitz_acquire_tls_f64(Py_ssize_t n, int *is_heap_temp) {
     if (n <= 0) { *is_heap_temp = 0; return NULL; }
     if (__builtin_expect(n <= (1 << 20), 1)) {
-        if (__builtin_expect(n > _blitzpy_tls_f64_cap, 0)) {
-            Py_ssize_t new_cap = _blitzpy_tls_f64_cap ? _blitzpy_tls_f64_cap : 1024;
+        if (__builtin_expect(n > _pyblitz_tls_f64_cap, 0)) {
+            Py_ssize_t new_cap = _pyblitz_tls_f64_cap ? _pyblitz_tls_f64_cap : 1024;
             while (new_cap < n) new_cap *= 2;
             if (new_cap > (1 << 20)) new_cap = (1 << 20);
-            double *nb = (double *)realloc(_blitzpy_tls_f64_buf, (size_t)new_cap * sizeof(double));
+            double *nb = (double *)realloc(_pyblitz_tls_f64_buf, (size_t)new_cap * sizeof(double));
             if (!nb) return NULL;
-            _blitzpy_tls_f64_buf = nb;
-            _blitzpy_tls_f64_cap = new_cap;
+            _pyblitz_tls_f64_buf = nb;
+            _pyblitz_tls_f64_cap = new_cap;
         }
         *is_heap_temp = 0;
-        return _blitzpy_tls_f64_buf;
+        return _pyblitz_tls_f64_buf;
     }
     *is_heap_temp = 1;
     return (double *)malloc((size_t)n * sizeof(double));
 }
 
-static inline PyObject **_blitzpy_acquire_tls_obj(Py_ssize_t n, int *is_heap_temp) {
+static inline PyObject **_pyblitz_acquire_tls_obj(Py_ssize_t n, int *is_heap_temp) {
     if (n <= 0) { *is_heap_temp = 0; return NULL; }
     if (__builtin_expect(n <= (1 << 20), 1)) {
-        if (__builtin_expect(n > _blitzpy_tls_obj_cap, 0)) {
-            Py_ssize_t new_cap = _blitzpy_tls_obj_cap ? _blitzpy_tls_obj_cap : 1024;
+        if (__builtin_expect(n > _pyblitz_tls_obj_cap, 0)) {
+            Py_ssize_t new_cap = _pyblitz_tls_obj_cap ? _pyblitz_tls_obj_cap : 1024;
             while (new_cap < n) new_cap *= 2;
             if (new_cap > (1 << 20)) new_cap = (1 << 20);
-            PyObject **nb = (PyObject **)realloc(_blitzpy_tls_obj_buf, (size_t)new_cap * sizeof(PyObject *));
+            PyObject **nb = (PyObject **)realloc(_pyblitz_tls_obj_buf, (size_t)new_cap * sizeof(PyObject *));
             if (!nb) return NULL;
-            _blitzpy_tls_obj_buf = nb;
-            _blitzpy_tls_obj_cap = new_cap;
+            _pyblitz_tls_obj_buf = nb;
+            _pyblitz_tls_obj_cap = new_cap;
         }
         *is_heap_temp = 0;
-        return _blitzpy_tls_obj_buf;
+        return _pyblitz_tls_obj_buf;
     }
     *is_heap_temp = 1;
     return (PyObject **)malloc((size_t)n * sizeof(PyObject *));
@@ -3549,7 +3549,7 @@ static inline PyObject **_blitzpy_acquire_tls_obj(Py_ssize_t n, int *is_heap_tem
         w.append("            if (__builtin_expect(PyList_CheckExact(_tgt_obj), 1)) {")
         w.append(f"                Py_ssize_t _len_{target_param} = PyList_GET_SIZE(_tgt_obj);")
         w.append("                int _tmp_is_heap = 0;")
-        w.append(f"                double *_tmp_buf = _blitzpy_acquire_tls_f64(_len_{target_param}, &_tmp_is_heap);")
+        w.append(f"                double *_tmp_buf = _pyblitz_acquire_tls_f64(_len_{target_param}, &_tmp_is_heap);")
         w.append(f"                if (__builtin_expect(_len_{target_param} > 0 && _tmp_buf == NULL, 0)) {{ PyErr_NoMemory(); return EXEC_PYERR; }}")
         for d in pre_decls:
             w.append("        " + d)
@@ -3575,7 +3575,7 @@ static inline PyObject **_blitzpy_acquire_tls_obj(Py_ssize_t n, int *is_heap_tem
         w.append("                }")
         w.append("                /* Phase 2: Pre-allocate all PyFloats first, then infallibly commit */")
         w.append("                int _objs_is_heap = 0;")
-        w.append(f"                PyObject **_new_objs = _blitzpy_acquire_tls_obj(_len_{target_param}, &_objs_is_heap);")
+        w.append(f"                PyObject **_new_objs = _pyblitz_acquire_tls_obj(_len_{target_param}, &_objs_is_heap);")
         w.append(f"                if (__builtin_expect(_len_{target_param} > 0 && _new_objs == NULL, 0)) {{")
         w.append("                    if (_tmp_is_heap) free(_tmp_buf);")
         w.append("                    PyErr_NoMemory();")
@@ -3613,7 +3613,7 @@ static inline PyObject **_blitzpy_acquire_tls_obj(Py_ssize_t n, int *is_heap_tem
         w.append(f"                        Py_ssize_t _len_{target_param} = _view_tgt.shape[0];")
         w.append(f"                        const double *restrict _buf_{target_param} = (const double *)_view_tgt.buf;")
         w.append("                        int _tmp_is_heap = 0;")
-        w.append(f"                        double *_tmp_buf = _blitzpy_acquire_tls_f64(_len_{target_param}, &_tmp_is_heap);")
+        w.append(f"                        double *_tmp_buf = _pyblitz_acquire_tls_f64(_len_{target_param}, &_tmp_is_heap);")
         w.append(f"                        if (__builtin_expect(_len_{target_param} > 0 && _tmp_buf == NULL, 0)) {{")
         w.append("                            PyBuffer_Release(&_view_tgt);")
         w.append("                            PyErr_NoMemory();")
@@ -3653,7 +3653,7 @@ static inline PyObject **_blitzpy_acquire_tls_obj(Py_ssize_t n, int *is_heap_tem
         w.append(f"                        if (_len_{target_param} > 0) memcpy(_view_tgt.buf, _tmp_buf, (size_t)_len_{target_param} * sizeof(double));")
         w.append("                        if (_tmp_is_heap) free(_tmp_buf);")
         w.append("                        PyBuffer_Release(&_view_tgt);")
-        w.append("                        BLITZPY_STAT_INC(_stat_zerocopy_hits);")
+        w.append("                        PYBLITZ_STAT_INC(_stat_zerocopy_hits);")
         w.extend(_emit_fast_return("                        "))
         w.append("                    atomic_zc_deopt:")
         w.append("                        if (_tmp_is_heap) free(_tmp_buf);")
@@ -3912,20 +3912,20 @@ def generate_c_extension(
 
     body_code = "\n".join(body_sections)
     needs_simd_math = (
-        "_blitzpy_fast_" in body_code
-        or "_blitzpy_vexp_" in body_code
-        or "_blitzpy_u64_to_f64" in body_code
-        or "_blitzpy_f64_to_u64" in body_code
+        "_pyblitz_fast_" in body_code
+        or "_pyblitz_vexp_" in body_code
+        or "_pyblitz_u64_to_f64" in body_code
+        or "_pyblitz_f64_to_u64" in body_code
     )
     needs_spin_pool = (
-        "_blitzpy_pool_run" in body_code
-        or "_blitzpy_detect_threads" in body_code
-        or "_blitzpy_cpu_pause" in body_code
+        "_pyblitz_pool_run" in body_code
+        or "_pyblitz_detect_threads" in body_code
+        or "_pyblitz_cpu_pause" in body_code
     )
     simd_math_helpers = opt_simd_math.EMIT_C_HELPERS if needs_simd_math else ""
 
     sections: list[str] = []
-    sections.append(f"""/* Auto-generated by blitzpy
+    sections.append(f"""/* Auto-generated by pyblitz
  * Function: {facts.name}
  * Provider: {plan.provider}
  * Policy:   {plan.gate_policy.value} (confidence={plan.confidence:.2f})
@@ -3943,25 +3943,25 @@ def generate_c_extension(
 #endif
 {simd_scan_headers}
 
-#define BLITZPY_MAX_THREADS {opt_parallel.BLITZPY_MAX_THREADS}
-#define BLITZPY_STAT_INC(v) atomic_fetch_add_explicit(&(v), (uint64_t)1, memory_order_relaxed)
-#define BLITZPY_STAT_LOAD(v) atomic_load_explicit(&(v), memory_order_relaxed)
-#define BLITZPY_STAT_ZERO(v) atomic_store_explicit(&(v), (uint64_t)0, memory_order_relaxed)
-#define BLITZPY_LOAD_INT(v) atomic_load_explicit(&(v), memory_order_acquire)
-#define BLITZPY_LOAD_INT_RELAXED(v) atomic_load_explicit(&(v), memory_order_relaxed)
-#define BLITZPY_STORE_INT(v, val) atomic_store_explicit(&(v), (val), memory_order_release)
-#define BLITZPY_RESET_STREAK(v) do {{ \\
+#define PYBLITZ_MAX_THREADS {opt_parallel.PYBLITZ_MAX_THREADS}
+#define PYBLITZ_STAT_INC(v) atomic_fetch_add_explicit(&(v), (uint64_t)1, memory_order_relaxed)
+#define PYBLITZ_STAT_LOAD(v) atomic_load_explicit(&(v), memory_order_relaxed)
+#define PYBLITZ_STAT_ZERO(v) atomic_store_explicit(&(v), (uint64_t)0, memory_order_relaxed)
+#define PYBLITZ_LOAD_INT(v) atomic_load_explicit(&(v), memory_order_acquire)
+#define PYBLITZ_LOAD_INT_RELAXED(v) atomic_load_explicit(&(v), memory_order_relaxed)
+#define PYBLITZ_STORE_INT(v, val) atomic_store_explicit(&(v), (val), memory_order_release)
+#define PYBLITZ_RESET_STREAK(v) do {{ \\
     if (__builtin_expect(atomic_load_explicit(&(v), memory_order_relaxed) != 0, 0)) {{ \\
         atomic_store_explicit(&(v), 0, memory_order_relaxed); \\
     }} \\
 }} while (0)
 
 #ifdef Py_GIL_DISABLED
-#define BLITZPY_CRITICAL_BEGIN(obj) Py_BEGIN_CRITICAL_SECTION(obj)
-#define BLITZPY_CRITICAL_END() Py_END_CRITICAL_SECTION()
+#define PYBLITZ_CRITICAL_BEGIN(obj) Py_BEGIN_CRITICAL_SECTION(obj)
+#define PYBLITZ_CRITICAL_END() Py_END_CRITICAL_SECTION()
 #else
-#define BLITZPY_CRITICAL_BEGIN(obj) do {{
-#define BLITZPY_CRITICAL_END() }} while (0)
+#define PYBLITZ_CRITICAL_BEGIN(obj) do {{
+#define PYBLITZ_CRITICAL_END() }} while (0)
 #endif
 
 typedef enum {{
@@ -4012,7 +4012,7 @@ static _Atomic int _canary_interval = 0;
 static _Atomic double _canary_rtol = 1e-7;
 static _Atomic uint64_t _canary_counter = 0;
 
-static inline int _blitzpy_try_consume_cooldown(_Atomic int *cd) {{
+static inline int _pyblitz_try_consume_cooldown(_Atomic int *cd) {{
     int cur = atomic_load_explicit(cd, memory_order_relaxed);
     while (cur > 0) {{
         if (atomic_compare_exchange_weak_explicit(
@@ -4041,12 +4041,12 @@ static PyObject *_ATTR_SOA_COLS = NULL;
         sections.append(f"static PyObject *_py_helper_{hname} = NULL;")
 
     sections.append("""
-static __attribute__((noinline, cold)) int64_t _blitzpy_mod_zero_slow(int64_t a, int64_t b) {
+static __attribute__((noinline, cold)) int64_t _pyblitz_mod_zero_slow(int64_t a, int64_t b) {
     if (a == INT64_MIN && b == -1) return 0;
     return a % b;
 }
 
-static __attribute__((noinline, cold)) ExecStatus _blitzpy_unbox_f64_slow(PyObject *obj, double *out) {
+static __attribute__((noinline, cold)) ExecStatus _pyblitz_unbox_f64_slow(PyObject *obj, double *out) {
     if (PyFloat_CheckExact(obj)) {
         *out = PyFloat_AS_DOUBLE(obj);
         return EXEC_OK;
@@ -4061,7 +4061,7 @@ static __attribute__((noinline, cold)) ExecStatus _blitzpy_unbox_f64_slow(PyObje
     return DEOPT_ELEMENT;
 }
 
-static inline ExecStatus _blitzpy_ipow_checked(int64_t base, int64_t exp, int64_t *out) {
+static inline ExecStatus _pyblitz_ipow_checked(int64_t base, int64_t exp, int64_t *out) {
     if (exp < 0) return DEOPT_NUMERIC;
     int64_t res = 1;
     int64_t b = base;
@@ -4079,7 +4079,7 @@ static inline ExecStatus _blitzpy_ipow_checked(int64_t base, int64_t exp, int64_
     return EXEC_OK;
 }
 
-static inline int64_t _blitzpy_ipow_fast(int64_t base, int64_t exp) {
+static inline int64_t _pyblitz_ipow_fast(int64_t base, int64_t exp) {
     int64_t res = 1;
     int64_t b = base;
     int64_t e = exp;
@@ -4093,12 +4093,12 @@ static inline int64_t _blitzpy_ipow_fast(int64_t base, int64_t exp) {
 
 static inline void _record_deopt(ExecStatus st) {
     switch (st) {
-        case DEOPT_OVERFLOW: BLITZPY_STAT_INC(_stat_deopt_overflow); break;
-        case DEOPT_TYPE: BLITZPY_STAT_INC(_stat_deopt_type); break;
-        case DEOPT_ELEMENT: BLITZPY_STAT_INC(_stat_deopt_element); break;
-        case DEOPT_DICT_SHAPE: BLITZPY_STAT_INC(_stat_deopt_dict_shape); break;
-        case DEOPT_LENGTH: BLITZPY_STAT_INC(_stat_deopt_length); break;
-        case DEOPT_NUMERIC: BLITZPY_STAT_INC(_stat_deopt_numeric); break;
+        case DEOPT_OVERFLOW: PYBLITZ_STAT_INC(_stat_deopt_overflow); break;
+        case DEOPT_TYPE: PYBLITZ_STAT_INC(_stat_deopt_type); break;
+        case DEOPT_ELEMENT: PYBLITZ_STAT_INC(_stat_deopt_element); break;
+        case DEOPT_DICT_SHAPE: PYBLITZ_STAT_INC(_stat_deopt_dict_shape); break;
+        case DEOPT_LENGTH: PYBLITZ_STAT_INC(_stat_deopt_length); break;
+        case DEOPT_NUMERIC: PYBLITZ_STAT_INC(_stat_deopt_numeric); break;
         default: break;
     }
 }
@@ -4128,23 +4128,23 @@ static int _canary_values_match(PyObject *a, PyObject *b, double rtol) {
 static inline PyObject *dispatch_call(PyObject *self, PyObject *const *args, Py_ssize_t nargs) {{
     PyObject *out = NULL;
     ExecStatus st = DEOPT_TYPE;
-    int max_clamp = BLITZPY_LOAD_INT_RELAXED(_max_tier_clamp);
+    int max_clamp = PYBLITZ_LOAD_INT_RELAXED(_max_tier_clamp);
 
-    if (BLITZPY_LOAD_INT_RELAXED(_tier3_enabled) && max_clamp >= 3) {{
-        if (__builtin_expect(_blitzpy_try_consume_cooldown(&_t3_cooldown), 0)) {{
-            BLITZPY_STAT_INC(_stat_t3_bypassed);
+    if (PYBLITZ_LOAD_INT_RELAXED(_tier3_enabled) && max_clamp >= 3) {{
+        if (__builtin_expect(_pyblitz_try_consume_cooldown(&_t3_cooldown), 0)) {{
+            PYBLITZ_STAT_INC(_stat_t3_bypassed);
         }} else {{
             st = _tier3_entry(args, nargs, &out);
             if (__builtin_expect(st == EXEC_OK, 1)) {{
-                BLITZPY_RESET_STREAK(_t3_deopt_streak);
-                int c_int = BLITZPY_LOAD_INT_RELAXED(_canary_interval);
+                PYBLITZ_RESET_STREAK(_t3_deopt_streak);
+                int c_int = PYBLITZ_LOAD_INT_RELAXED(_canary_interval);
                 if (__builtin_expect(c_int > 0, 0)) {{
                     uint64_t cnt = atomic_fetch_add_explicit(&_canary_counter, (uint64_t)1, memory_order_relaxed) + 1;
                     if ((cnt % (uint64_t)c_int) == 0) {{
-                        BLITZPY_STAT_INC(_stat_canary_checks);
+                        PYBLITZ_STAT_INC(_stat_canary_checks);
                         PyObject *ref = NULL;
                         ExecStatus ref_st = DEOPT_TYPE;
-                        if (BLITZPY_LOAD_INT(_tier2_enabled)) ref_st = _tier2_entry(args, nargs, &ref);
+                        if (PYBLITZ_LOAD_INT(_tier2_enabled)) ref_st = _tier2_entry(args, nargs, &ref);
                         if (ref_st != EXEC_OK && _orig_py_fn) {{
                             ref = PyObject_Vectorcall(_orig_py_fn, args, (size_t)nargs, NULL);
                             if (!ref) {{ PyErr_Clear(); }}
@@ -4153,8 +4153,8 @@ static inline PyObject *dispatch_call(PyObject *self, PyObject *const *args, Py_
                             double rtol = atomic_load_explicit(&_canary_rtol, memory_order_acquire);
                             if (!_canary_values_match(out, ref, rtol)) {{
                                 /* SELF-HEALING LATCH: permanently disable Tier 3 and return safe ref! */
-                                BLITZPY_STAT_INC(_stat_canary_trips);
-                                BLITZPY_STORE_INT(_tier3_enabled, 0);
+                                PYBLITZ_STAT_INC(_stat_canary_trips);
+                                PYBLITZ_STORE_INT(_tier3_enabled, 0);
                                 Py_DECREF(out);
                                 return ref;
                             }}
@@ -4162,56 +4162,56 @@ static inline PyObject *dispatch_call(PyObject *self, PyObject *const *args, Py_
                         }}
                     }}
                 }}
-                BLITZPY_STAT_INC(_stat_tier3_hits);
+                PYBLITZ_STAT_INC(_stat_tier3_hits);
                 return out;
             }}
             if (st == EXEC_PYERR) return NULL;
             _record_deopt(st);
-            int thresh = BLITZPY_LOAD_INT_RELAXED(_deopt_threshold);
+            int thresh = PYBLITZ_LOAD_INT_RELAXED(_deopt_threshold);
             if (thresh > 0) {{
                 int streak = atomic_fetch_add_explicit(&_t3_deopt_streak, 1, memory_order_relaxed) + 1;
                 if (streak >= thresh) {{
-                    BLITZPY_STORE_INT(_t3_cooldown, BLITZPY_LOAD_INT_RELAXED(_cooldown_period));
+                    PYBLITZ_STORE_INT(_t3_cooldown, PYBLITZ_LOAD_INT_RELAXED(_cooldown_period));
                     atomic_store_explicit(&_t3_deopt_streak, 0, memory_order_relaxed);
                 }}
             }}
         }}
     }}
 
-    if (BLITZPY_LOAD_INT_RELAXED(_tier2_enabled) && max_clamp >= 2) {{
-        if (__builtin_expect(_blitzpy_try_consume_cooldown(&_t2_cooldown), 0)) {{
-            BLITZPY_STAT_INC(_stat_t2_bypassed);
+    if (PYBLITZ_LOAD_INT_RELAXED(_tier2_enabled) && max_clamp >= 2) {{
+        if (__builtin_expect(_pyblitz_try_consume_cooldown(&_t2_cooldown), 0)) {{
+            PYBLITZ_STAT_INC(_stat_t2_bypassed);
         }} else {{
             st = _tier2_entry(args, nargs, &out);
             if (__builtin_expect(st == EXEC_OK, 1)) {{
-                BLITZPY_RESET_STREAK(_t2_deopt_streak);
-                BLITZPY_STAT_INC(_stat_tier2_hits);
+                PYBLITZ_RESET_STREAK(_t2_deopt_streak);
+                PYBLITZ_STAT_INC(_stat_tier2_hits);
                 return out;
             }}
             if (st == EXEC_PYERR) return NULL;
             _record_deopt(st);
-            int thresh = BLITZPY_LOAD_INT_RELAXED(_deopt_threshold);
+            int thresh = PYBLITZ_LOAD_INT_RELAXED(_deopt_threshold);
             if (thresh > 0) {{
                 int streak = atomic_fetch_add_explicit(&_t2_deopt_streak, 1, memory_order_relaxed) + 1;
                 if (streak >= thresh) {{
-                    BLITZPY_STORE_INT(_t2_cooldown, BLITZPY_LOAD_INT_RELAXED(_cooldown_period));
+                    PYBLITZ_STORE_INT(_t2_cooldown, PYBLITZ_LOAD_INT_RELAXED(_cooldown_period));
                     atomic_store_explicit(&_t2_deopt_streak, 0, memory_order_relaxed);
                 }}
             }}
         }}
     }}
 
-    if (BLITZPY_LOAD_INT_RELAXED(_tier1_enabled) && max_clamp >= 1) {{
+    if (PYBLITZ_LOAD_INT_RELAXED(_tier1_enabled) && max_clamp >= 1) {{
         st = _tier1_entry(args, nargs, &out);
         if (st == EXEC_OK) {{
-            BLITZPY_STAT_INC(_stat_tier1_hits);
+            PYBLITZ_STAT_INC(_stat_tier1_hits);
             return out;
         }}
         if (st == EXEC_PYERR) return NULL;
         _record_deopt(st);
     }}
 
-    BLITZPY_STAT_INC(_stat_tier0_hits);
+    PYBLITZ_STAT_INC(_stat_tier0_hits);
     if (!_orig_py_fn) {{
         PyErr_SetString(PyExc_RuntimeError, "Tier 0 fallback function not registered");
         return NULL;
@@ -4240,16 +4240,16 @@ static PyObject *register_fallbacks(PyObject *self, PyObject *args) {
 static PyObject *set_max_tier(PyObject *self, PyObject *arg) {
     long v = PyLong_AsLong(arg);
     if (PyErr_Occurred()) return NULL;
-    BLITZPY_STORE_INT(_max_tier_clamp, (int)v);
+    PYBLITZ_STORE_INT(_max_tier_clamp, (int)v);
     Py_RETURN_NONE;
 }
 
 static PyObject *disable_tier(PyObject *self, PyObject *arg) {
     long t = PyLong_AsLong(arg);
     if (PyErr_Occurred()) return NULL;
-    if (t == 3) BLITZPY_STORE_INT(_tier3_enabled, 0);
-    else if (t == 2) BLITZPY_STORE_INT(_tier2_enabled, 0);
-    else if (t == 1) BLITZPY_STORE_INT(_tier1_enabled, 0);
+    if (t == 3) PYBLITZ_STORE_INT(_tier3_enabled, 0);
+    else if (t == 2) PYBLITZ_STORE_INT(_tier2_enabled, 0);
+    else if (t == 1) PYBLITZ_STORE_INT(_tier1_enabled, 0);
     Py_RETURN_NONE;
 }
 
@@ -4257,12 +4257,12 @@ static PyObject *set_circuit_breaker(PyObject *self, PyObject *args) {
     int threshold = 4;
     int cooldown = 64;
     if (!PyArg_ParseTuple(args, "ii", &threshold, &cooldown)) return NULL;
-    BLITZPY_STORE_INT(_deopt_threshold, threshold);
-    BLITZPY_STORE_INT(_cooldown_period, cooldown);
-    BLITZPY_STORE_INT(_t3_deopt_streak, 0);
-    BLITZPY_STORE_INT(_t3_cooldown, 0);
-    BLITZPY_STORE_INT(_t2_deopt_streak, 0);
-    BLITZPY_STORE_INT(_t2_cooldown, 0);
+    PYBLITZ_STORE_INT(_deopt_threshold, threshold);
+    PYBLITZ_STORE_INT(_cooldown_period, cooldown);
+    PYBLITZ_STORE_INT(_t3_deopt_streak, 0);
+    PYBLITZ_STORE_INT(_t3_cooldown, 0);
+    PYBLITZ_STORE_INT(_t2_deopt_streak, 0);
+    PYBLITZ_STORE_INT(_t2_cooldown, 0);
     Py_RETURN_NONE;
 }
 
@@ -4270,34 +4270,34 @@ static PyObject *set_canary(PyObject *self, PyObject *args) {
     int interval = 0;
     double rtol = 1e-7;
     if (!PyArg_ParseTuple(args, "i|d", &interval, &rtol)) return NULL;
-    BLITZPY_STORE_INT(_canary_interval, interval);
+    PYBLITZ_STORE_INT(_canary_interval, interval);
     atomic_store_explicit(&_canary_rtol, rtol, memory_order_release);
-    BLITZPY_STAT_ZERO(_canary_counter);
+    PYBLITZ_STAT_ZERO(_canary_counter);
     Py_RETURN_NONE;
 }
 
 static PyObject *reset_stats(PyObject *self, PyObject *Py_UNUSED(ignored)) {
-    BLITZPY_STAT_ZERO(_stat_tier3_hits);
-    BLITZPY_STAT_ZERO(_stat_tier2_hits);
-    BLITZPY_STAT_ZERO(_stat_tier1_hits);
-    BLITZPY_STAT_ZERO(_stat_tier0_hits);
-    BLITZPY_STAT_ZERO(_stat_zerocopy_hits);
-    BLITZPY_STAT_ZERO(_stat_parallel_hits);
-    BLITZPY_STAT_ZERO(_stat_t3_bypassed);
-    BLITZPY_STAT_ZERO(_stat_t2_bypassed);
-    BLITZPY_STAT_ZERO(_stat_deopt_overflow);
-    BLITZPY_STAT_ZERO(_stat_deopt_type);
-    BLITZPY_STAT_ZERO(_stat_deopt_element);
-    BLITZPY_STAT_ZERO(_stat_deopt_dict_shape);
-    BLITZPY_STAT_ZERO(_stat_deopt_length);
-    BLITZPY_STAT_ZERO(_stat_deopt_numeric);
-    BLITZPY_STAT_ZERO(_stat_canary_checks);
-    BLITZPY_STAT_ZERO(_stat_canary_trips);
-    BLITZPY_STORE_INT(_t3_deopt_streak, 0);
-    BLITZPY_STORE_INT(_t3_cooldown, 0);
-    BLITZPY_STORE_INT(_t2_deopt_streak, 0);
-    BLITZPY_STORE_INT(_t2_cooldown, 0);
-    BLITZPY_STAT_ZERO(_canary_counter);
+    PYBLITZ_STAT_ZERO(_stat_tier3_hits);
+    PYBLITZ_STAT_ZERO(_stat_tier2_hits);
+    PYBLITZ_STAT_ZERO(_stat_tier1_hits);
+    PYBLITZ_STAT_ZERO(_stat_tier0_hits);
+    PYBLITZ_STAT_ZERO(_stat_zerocopy_hits);
+    PYBLITZ_STAT_ZERO(_stat_parallel_hits);
+    PYBLITZ_STAT_ZERO(_stat_t3_bypassed);
+    PYBLITZ_STAT_ZERO(_stat_t2_bypassed);
+    PYBLITZ_STAT_ZERO(_stat_deopt_overflow);
+    PYBLITZ_STAT_ZERO(_stat_deopt_type);
+    PYBLITZ_STAT_ZERO(_stat_deopt_element);
+    PYBLITZ_STAT_ZERO(_stat_deopt_dict_shape);
+    PYBLITZ_STAT_ZERO(_stat_deopt_length);
+    PYBLITZ_STAT_ZERO(_stat_deopt_numeric);
+    PYBLITZ_STAT_ZERO(_stat_canary_checks);
+    PYBLITZ_STAT_ZERO(_stat_canary_trips);
+    PYBLITZ_STORE_INT(_t3_deopt_streak, 0);
+    PYBLITZ_STORE_INT(_t3_cooldown, 0);
+    PYBLITZ_STORE_INT(_t2_deopt_streak, 0);
+    PYBLITZ_STORE_INT(_t2_cooldown, 0);
+    PYBLITZ_STAT_ZERO(_canary_counter);
     Py_RETURN_NONE;
 }
 
@@ -4305,7 +4305,7 @@ static PyObject *get_stats(PyObject *self, PyObject *Py_UNUSED(ignored)) {
     PyObject *d = PyDict_New();
     if (!d) return NULL;
     PyObject *v;
-#define PUT_STAT(k, var) v = PyLong_FromUnsignedLongLong(BLITZPY_STAT_LOAD(var)); PyDict_SetItemString(d, k, v); Py_DECREF(v);
+#define PUT_STAT(k, var) v = PyLong_FromUnsignedLongLong(PYBLITZ_STAT_LOAD(var)); PyDict_SetItemString(d, k, v); Py_DECREF(v);
     PUT_STAT("tier3_hits", _stat_tier3_hits);
     PUT_STAT("tier2_hits", _stat_tier2_hits);
     PUT_STAT("tier1_hits", _stat_tier1_hits);
@@ -4352,30 +4352,30 @@ static struct PyModuleDef module_def = {
 
 PyMODINIT_FUNC PyInit_""" + module_name + """(void) {
 """)
-    sections.append('    _ATTR_SOA_COLS = PyUnicode_InternFromString("_blitzpy_soa_columns");')
+    sections.append('    _ATTR_SOA_COLS = PyUnicode_InternFromString("_pyblitz_soa_columns");')
     for k in dict_keys:
         sections.append(f'    _KEY_{k} = PyUnicode_InternFromString("{k}");')
     if needs_spin_pool:
         sections.append("""    {
         PyObject *_sys_mod = PyImport_ImportModule("sys");
         if (_sys_mod) {
-            PyObject *_cap = PyObject_GetAttrString(_sys_mod, "_blitzpy_shared_spin_pool_v1");
-            if (_cap && PyCapsule_IsValid(_cap, "blitzpy.spin_pool.v1")) {
-                uintptr_t _p = (uintptr_t)PyCapsule_GetPointer(_cap, "blitzpy.spin_pool.v1");
+            PyObject *_cap = PyObject_GetAttrString(_sys_mod, "_pyblitz_shared_spin_pool_v1");
+            if (_cap && PyCapsule_IsValid(_cap, "pyblitz.spin_pool.v1")) {
+                uintptr_t _p = (uintptr_t)PyCapsule_GetPointer(_cap, "pyblitz.spin_pool.v1");
                 if (_p != 0) {
-                    atomic_store_explicit(&_blitzpy_shared_pool_run_ptr, _p, memory_order_release);
+                    atomic_store_explicit(&_pyblitz_shared_pool_run_ptr, _p, memory_order_release);
                 }
                 Py_DECREF(_cap);
             } else {
                 Py_XDECREF(_cap);
                 PyErr_Clear();
                 PyObject *_new_cap = PyCapsule_New(
-                    (void *)(uintptr_t)_blitzpy_local_pool_run, "blitzpy.spin_pool.v1", NULL
+                    (void *)(uintptr_t)_pyblitz_local_pool_run, "pyblitz.spin_pool.v1", NULL
                 );
                 if (_new_cap) {
-                    if (PyObject_SetAttrString(_sys_mod, "_blitzpy_shared_spin_pool_v1", _new_cap) == 0) {
+                    if (PyObject_SetAttrString(_sys_mod, "_pyblitz_shared_spin_pool_v1", _new_cap) == 0) {
                         atomic_store_explicit(
-                            &_blitzpy_shared_pool_run_ptr, (uintptr_t)_blitzpy_local_pool_run, memory_order_release
+                            &_pyblitz_shared_pool_run_ptr, (uintptr_t)_pyblitz_local_pool_run, memory_order_release
                         );
                     } else {
                         PyErr_Clear();

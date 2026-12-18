@@ -15,10 +15,10 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from blitzpy import SpeculativeCompiler, build_aot_artifact
-from blitzpy.cli import _default_cache_dir
-from blitzpy.verifier import TestCase
-from blitzpy.workloads import dot_product, impure_scale_in_place
+from pyblitz import SpeculativeCompiler, build_aot_artifact
+from pyblitz.cli import _default_cache_dir
+from pyblitz.verifier import TestCase
+from pyblitz.workloads import dot_product, impure_scale_in_place
 
 
 def _conv1d_sum(sig: list[float], kern: list[float]) -> float:
@@ -87,16 +87,16 @@ class TestSprint1Improvements(unittest.TestCase):
         self._tmp.cleanup()
 
     def test_cli_default_cache_dir_env_override(self) -> None:
-        prev = os.environ.get("BLITZPY_CACHE_DIR")
+        prev = os.environ.get("PYBLITZ_CACHE_DIR")
         try:
             custom = str(self.cache_dir / "custom_cache")
-            os.environ["BLITZPY_CACHE_DIR"] = custom
+            os.environ["PYBLITZ_CACHE_DIR"] = custom
             self.assertEqual(_default_cache_dir().resolve(), Path(custom).resolve())
         finally:
             if prev is None:
-                os.environ.pop("BLITZPY_CACHE_DIR", None)
+                os.environ.pop("PYBLITZ_CACHE_DIR", None)
             else:
-                os.environ["BLITZPY_CACHE_DIR"] = prev
+                os.environ["PYBLITZ_CACHE_DIR"] = prev
 
     def test_portable_aot_module_omits_local_paths(self) -> None:
         script = self.cache_dir / "mini_math.py"

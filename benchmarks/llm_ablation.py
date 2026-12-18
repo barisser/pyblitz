@@ -1,4 +1,4 @@
-"""Real LLM Evaluation & 4-Way Ablation Harness for blitzpy.
+"""Real LLM Evaluation & 4-Way Ablation Harness for pyblitz.
 
 Evaluates:
   - Live reachable LLMs (Ollama local models / Gemini / OpenAI if configured),
@@ -38,7 +38,7 @@ import tempfile
 import time
 from typing import Any
 
-from blitzpy.ai_planner import (
+from pyblitz.ai_planner import (
     AblationMode,
     LiveLLMPlanner,
     OfflineStaticAIPlanner,
@@ -49,12 +49,12 @@ from blitzpy.ai_planner import (
     create_planner,
     detect_available_live_llms,
 )
-from blitzpy.c_codegen import build_tier3_kernel_signature
-from blitzpy.models import CompilationPlan, CompiledFunction, FunctionStaticFacts, GatePolicy
-from blitzpy.native_builder import build_native_extension
-from blitzpy.static_analyzer import analyze_function
-from blitzpy.verifier import TestCase, generate_auto_fuzz_cases, verify_compiled_function
-from blitzpy.workloads import WorkloadSpec, build_workloads, dot_product, particle_kinetic_energy
+from pyblitz.c_codegen import build_tier3_kernel_signature
+from pyblitz.models import CompilationPlan, CompiledFunction, FunctionStaticFacts, GatePolicy
+from pyblitz.native_builder import build_native_extension
+from pyblitz.static_analyzer import analyze_function
+from pyblitz.verifier import TestCase, generate_auto_fuzz_cases, verify_compiled_function
+from pyblitz.workloads import WorkloadSpec, build_workloads, dot_product, particle_kinetic_energy
 
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -77,7 +77,7 @@ PREFERRED_PYPERF_EXTRA = (
 
 
 def load_all_workloads(include_pyperf: bool = True, max_pyperf_extra: int = 4) -> list[WorkloadSpec]:
-    """Load core workloads from blitzpy.workloads plus optional extra kernels from pyperf_suite."""
+    """Load core workloads from pyblitz.workloads plus optional extra kernels from pyperf_suite."""
     workloads = list(build_workloads())
     seen = {w.name for w in workloads}
 
@@ -858,7 +858,7 @@ def run_ablation_suite(
     env_probe = detect_available_live_llms()
     workloads = load_all_workloads(include_pyperf=include_pyperf)
 
-    with tempfile.TemporaryDirectory(prefix="blitzpy_llm_ablation_") as tmp:
+    with tempfile.TemporaryDirectory(prefix="pyblitz_llm_ablation_") as tmp:
         tmp_dir = Path(tmp)
 
         # Measure CPython Tier 0 baseline once per workload for apples-to-apples speedups
@@ -1078,7 +1078,7 @@ def run_ablation_suite(
 
 def print_summary_table(report: dict[str, Any]) -> None:
     print("=" * 124)
-    print("  BLITZPY LLM EVALUATION & 4-WAY ABLATION SUMMARY")
+    print("  PYBLITZ LLM EVALUATION & 4-WAY ABLATION SUMMARY")
     print("=" * 124)
     hdr = (
         f"{'Subject':<28} {'Mode':<26} {'ProvMode':<11} "
@@ -1113,7 +1113,7 @@ def print_summary_table(report: dict[str, Any]) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run blitzpy LLM evaluation & 4-way ablation harness.")
+    parser = argparse.ArgumentParser(description="Run pyblitz LLM evaluation & 4-way ablation harness.")
     parser.add_argument(
         "--output",
         type=Path,
@@ -1139,7 +1139,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--no-pyperf",
         action="store_true",
-        help="Use only blitzpy/workloads.py without extra pyperf_suite.py kernels.",
+        help="Use only pyblitz/workloads.py without extra pyperf_suite.py kernels.",
     )
     parser.add_argument(
         "--quick",

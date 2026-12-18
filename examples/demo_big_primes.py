@@ -6,7 +6,7 @@ Run:
 
 Options:
     python3 examples/demo_big_primes.py --seconds 5 --start 1000000000000
-    python3 examples/demo_big_primes.py --seconds 2 --only cpython,pypy,numba,blitzpy
+    python3 examples/demo_big_primes.py --seconds 2 --only cpython,pypy,numba,pyblitz
     python3 examples/demo_big_primes.py --json /tmp/big_primes_results.json
 
 What this demo does:
@@ -20,7 +20,7 @@ What this demo does:
        - PyPy (tracing JIT, unmodified .py)
        - Numba (`@njit` 1-core AND manually rewritten `prange` multi-core)
        - Hand-written C (`clang -O3`, 1-core reference ceiling)
-       - blitzpy (ours — 100% unmodified Python, auto 8-core native C!)
+       - pyblitz (ours — 100% unmodified Python, auto 8-core native C!)
   3. Runs each runtime in an isolated subprocess for a strict 5.0-second window,
      verifying exact prime counts on a shared reference prefix, reporting the
      largest 13-digit prime found, and testing >64-bit bigint & subclass traps.
@@ -223,7 +223,7 @@ int64_t count_primes_range(int64_t start, int64_t count) {
 
 
 # ---------------------------------------------------------------------------
-# Baseline builders (cached under .blitzpy_cache/demo_big_primes)
+# Baseline builders (cached under .pyblitz_cache/demo_big_primes)
 # ---------------------------------------------------------------------------
 
 def _load_so_module(mod_name: str, so_path: Path) -> Any:
@@ -614,13 +614,13 @@ def _run_worker(tech: str, start: int, seconds: float, cache_dir: Path, rebuild:
             res["traps"] = _run_traps(fn)
             res["runtime"] = "clang -O3"
             res["path"] = "Hand-written C (1-core)"
-        elif tech == "blitzpy":
-            import blitzpy
+        elif tech == "pyblitz":
+            import pyblitz
 
             t0 = time.perf_counter()
-            bp_fn = blitzpy.spec_compile(
+            bp_fn = pyblitz.spec_compile(
                 count_primes_range,
-                cache_dir=cache_dir / "blitzpy_so",
+                cache_dir=cache_dir / "pyblitz_so",
                 rebuild=rebuild,
             )
             bp_fn(start, 64)  # warm persistent thread pool
@@ -630,14 +630,14 @@ def _run_worker(tech: str, start: int, seconds: float, cache_dir: Path, rebuild:
             st = bp_fn.stats()
             res["setup_ms"] = round(setup_ms, 1)
             res["traps"] = _run_traps(bp_fn)
-            res["blitzpy_stats"] = st
+            res["pyblitz_stats"] = st
             res["runtime"] = impl
             if st.get("parallel_hits", 0) > 0:
-                res["path"] = f"blitzpy T2 {min(16, os.cpu_count() or 8)}-Core Work-Steal"
+                res["path"] = f"pyblitz T2 {min(16, os.cpu_count() or 8)}-Core Work-Steal"
             elif st.get("tier2_hits", 0) > 0:
-                res["path"] = "blitzpy T2 Checked (1-core)"
+                res["path"] = "pyblitz T2 Checked (1-core)"
             else:
-                res["path"] = "blitzpy fallback"
+                res["path"] = "pyblitz fallback"
         else:
             raise ValueError(f"Unknown technique: {tech}")
 
@@ -711,7 +711,7 @@ def _discover_interpreters() -> dict[str, str | None]:
         "numba": _pick_for("numba"),
         "numba_par": _pick_for("numba"),
         "hand_c": current if (shutil.which("clang") or shutil.which("gcc")) else None,
-        "blitzpy": current,
+        "pyblitz": current,
     }
 
 
@@ -725,7 +725,7 @@ _TECH_SPECS: list[tuple[str, str, str]] = [
     ("cython_typed", "Cython (cdef, 1T)", "Manual Cython"),
     ("hand_c", "Hand-written C (1T)", "Manual C (-O3)"),
     ("numba_par", "Numba (prange, MT)", "Manual prange"),
-    ("blitzpy", "blitzpy (OURS)", "Unmodified .py"),
+    ("pyblitz", "pyblitz (OURS)", "Unmodified .py"),
 ]
 
 
@@ -767,12 +767,12 @@ def main(argv: list[str] | None = None) -> int:
         "--only",
         type=str,
         default="",
-        help="Comma-separated subset of techniques to run (e.g. cpython,pypy,numba,blitzpy).",
+        help="Comma-separated subset of techniques to run (e.g. cpython,pypy,numba,pyblitz).",
     )
     parser.add_argument(
         "--rebuild",
         action="store_true",
-        help="Force rebuild of cached Cython / mypyc / Hand-C / blitzpy native artifacts.",
+        help="Force rebuild of cached Cython / mypyc / Hand-C / pyblitz native artifacts.",
     )
     parser.add_argument(
         "--json",
@@ -786,7 +786,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--_cache-dir", type=Path, default=None, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
 
-    cache_dir = args._cache_dir or (_REPO_ROOT / ".blitzpy_cache" / "demo_big_primes")
+    cache_dir = args._cache_dir or (_REPO_ROOT / ".pyblitz_cache" / "demo_big_primes")
     cache_dir.mkdir(parents=True, exist_ok=True)
 
     if args._worker is not None:
@@ -892,7 +892,7 @@ def main(argv: list[str] | None = None) -> int:
     for r in ok_rows_sorted:
         ratio = r["primes_per_sec"] / base_rate
         largest_s = f"{r['largest_prime']:,}" if r.get("largest_prime") is not None else "—"
-        marker = ">> " if r["tech"] == "blitzpy" else "   "
+        marker = ">> " if r["tech"] == "pyblitz" else "   "
         name_col = f"{marker}{r['label']}"
         ref_s = "OK" if r["prefix_ok"] else "MISMATCH"
         print(
@@ -901,7 +901,7 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     print("-" * 120)
-    bp_row = next((r for r in ok_rows if r["tech"] == "blitzpy"), None)
+    bp_row = next((r for r in ok_rows if r["tech"] == "pyblitz"), None)
     if bp_row:
         bp_rate = bp_row["primes_per_sec"]
         comparisons: list[str] = []
@@ -917,7 +917,7 @@ def main(argv: list[str] | None = None) -> int:
             other = next((r for r in ok_rows if r["tech"] == other_key), None)
             if other and other["primes_per_sec"] > 0:
                 comparisons.append(f"{bp_rate / other['primes_per_sec']:.1f}x vs {other_name}")
-        print(f"  blitzpy advantage : {'  |  '.join(comparisons)}")
+        print(f"  pyblitz advantage : {'  |  '.join(comparisons)}")
 
     # Adversarial Big-Prime Soundness Check (>64-bit BigInt + Subclass)
     print("\n" + "=" * 120)

@@ -2,7 +2,7 @@
 
 Provides:
 1. Low-latency spin-then-park C11 pthread worker pool (`emit_spin_pool_runtime`):
-   - Dynamic core sizing via `sysconf(_SC_NPROCESSORS_ONLN)` capped at `BLITZPY_MAX_THREADS` (12).
+   - Dynamic core sizing via `sysconf(_SC_NPROCESSORS_ONLN)` capped at `PYBLITZ_MAX_THREADS` (12).
    - Brief adaptive spin (`arm64` `yield` / `x86_64` `__builtin_ia32_pause` / `sched_yield`)
      before Dekker-safe `seq_cst` parking on `pthread_cond_wait` (~1-2us wakeup vs ~25us).
    - Non-blocking `pthread_mutex_trylock(&_par_dispatch_mu)` so concurrent Python threads
@@ -27,7 +27,7 @@ from typing import Any, Callable
 from . import opt_simd_math
 from .models import TierSpec
 
-BLITZPY_MAX_THREADS = 12
+PYBLITZ_MAX_THREADS = 12
 FLOAT_NESTED_THRESHOLD = 128
 FLOAT_FLAT_THRESHOLD = 65536
 FLOAT_TRANSCENDENTAL_THRESHOLD = 2048
@@ -67,48 +67,48 @@ def emit_spin_pool_runtime(include_simd_math_trampolines: bool = True) -> str:
     """Emit the C11 wait-free spin-then-park persistent worker pool runtime."""
     simd_math_trampolines = (
         """
-#ifdef BLITZPY_HAS_SIMD_MATH
+#ifdef PYBLITZ_HAS_SIMD_MATH
 typedef struct {
     const double *xs;
     Py_ssize_t lo;
     Py_ssize_t hi;
     double bias;
     int unchecked;
-    double partials[BLITZPY_MAX_THREADS];
-} _BlitzpyExpSumParCtx;
+    double partials[PYBLITZ_MAX_THREADS];
+} _PyBlitzExpSumParCtx;
 
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((unused))
 #endif
-static void _blitzpy_exp_sum_par_trampoline(void *vctx, int tid, int nt) {
-    _BlitzpyExpSumParCtx *c = (_BlitzpyExpSumParCtx *)vctx;
+static void _pyblitz_exp_sum_par_trampoline(void *vctx, int tid, int nt) {
+    _PyBlitzExpSumParCtx *c = (_PyBlitzExpSumParCtx *)vctx;
     Py_ssize_t n = c->hi - c->lo;
     Py_ssize_t cs = c->lo + (n * (Py_ssize_t)tid) / (Py_ssize_t)nt;
     Py_ssize_t ce = c->lo + (n * (Py_ssize_t)(tid + 1)) / (Py_ssize_t)nt;
     if (c->unchecked) {
-        c->partials[tid] = _blitzpy_fast_exp_sum_unchecked_f64(c->xs + cs, ce - cs, c->bias);
+        c->partials[tid] = _pyblitz_fast_exp_sum_unchecked_f64(c->xs + cs, ce - cs, c->bias);
     } else {
-        c->partials[tid] = _blitzpy_fast_exp_sum_f64(c->xs, cs, ce, c->bias);
+        c->partials[tid] = _pyblitz_fast_exp_sum_f64(c->xs, cs, ce, c->bias);
     }
 }
 
 typedef struct {
     const double *xs;
     Py_ssize_t n;
-    double maxs[BLITZPY_MAX_THREADS];
-    double sums[BLITZPY_MAX_THREADS];
-    ExecStatus statuses[BLITZPY_MAX_THREADS];
-} _BlitzpyOnlineLseParCtx;
+    double maxs[PYBLITZ_MAX_THREADS];
+    double sums[PYBLITZ_MAX_THREADS];
+    ExecStatus statuses[PYBLITZ_MAX_THREADS];
+} _PyBlitzOnlineLseParCtx;
 
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((unused))
 #endif
-static void _blitzpy_online_lse_par_trampoline(void *vctx, int tid, int nt) {
-    _BlitzpyOnlineLseParCtx *c = (_BlitzpyOnlineLseParCtx *)vctx;
+static void _pyblitz_online_lse_par_trampoline(void *vctx, int tid, int nt) {
+    _PyBlitzOnlineLseParCtx *c = (_PyBlitzOnlineLseParCtx *)vctx;
     Py_ssize_t cs = (c->n * (Py_ssize_t)tid) / (Py_ssize_t)nt;
     Py_ssize_t ce = (c->n * (Py_ssize_t)(tid + 1)) / (Py_ssize_t)nt;
     double m = 0.0, s = 0.0;
-    ExecStatus st = _blitzpy_fast_online_max_exp_f64(c->xs + cs, ce - cs, &m, &s);
+    ExecStatus st = _pyblitz_fast_online_max_exp_f64(c->xs + cs, ce - cs, &m, &s);
     c->maxs[tid] = m;
     c->sums[tid] = s;
     c->statuses[tid] = st;
@@ -126,18 +126,18 @@ static void _blitzpy_online_lse_par_trampoline(void *vctx, int tid, int nt) {
 #endif
 
 #if defined(__aarch64__) || defined(__arm64__)
-#define BLITZPY_WORKER_FAST_SPIN  32000
-#define BLITZPY_WORKER_YIELD_SPIN 96
-#define BLITZPY_MAIN_FAST_SPIN    120000
-#define BLITZPY_MAIN_YIELD_SPIN   64
+#define PYBLITZ_WORKER_FAST_SPIN  32000
+#define PYBLITZ_WORKER_YIELD_SPIN 96
+#define PYBLITZ_MAIN_FAST_SPIN    120000
+#define PYBLITZ_MAIN_YIELD_SPIN   64
 #else
-#define BLITZPY_WORKER_FAST_SPIN  8000
-#define BLITZPY_WORKER_YIELD_SPIN 96
-#define BLITZPY_MAIN_FAST_SPIN    4000
-#define BLITZPY_MAIN_YIELD_SPIN   64
+#define PYBLITZ_WORKER_FAST_SPIN  8000
+#define PYBLITZ_WORKER_YIELD_SPIN 96
+#define PYBLITZ_MAIN_FAST_SPIN    4000
+#define PYBLITZ_MAIN_YIELD_SPIN   64
 #endif
 
-static inline void _blitzpy_cpu_pause(void) {{
+static inline void _pyblitz_cpu_pause(void) {{
 #if defined(__aarch64__) || defined(__arm64__)
     __asm__ __volatile__("yield" ::: "memory");
 #elif defined(__x86_64__) || defined(__i386__)
@@ -151,12 +151,12 @@ static inline void _blitzpy_cpu_pause(void) {{
 #include <sys/sysctl.h>
 #endif
 
-static int _blitzpy_detect_threads(void) {{
+static int _pyblitz_detect_threads(void) {{
 #if defined(__APPLE__)
     int pcores = 0;
     size_t sz = sizeof(pcores);
     if (sysctlbyname("hw.perflevel0.physicalcpu", &pcores, &sz, NULL, 0) == 0 && pcores >= 1) {{
-        if (pcores > BLITZPY_MAX_THREADS) pcores = BLITZPY_MAX_THREADS;
+        if (pcores > PYBLITZ_MAX_THREADS) pcores = PYBLITZ_MAX_THREADS;
         return pcores;
     }}
 #endif
@@ -169,7 +169,7 @@ static int _blitzpy_detect_threads(void) {{
     }} else if (n >= 6) {{
         n = n - 1;
     }}
-    if (n > BLITZPY_MAX_THREADS) n = BLITZPY_MAX_THREADS;
+    if (n > PYBLITZ_MAX_THREADS) n = PYBLITZ_MAX_THREADS;
     return (int)n;
 #else
     return 4;
@@ -177,7 +177,7 @@ static int _blitzpy_detect_threads(void) {{
 }}
 
 /* Wait-free spin-then-park persistent pthread worker pool */
-typedef void (*_blitzpy_work_fn)(void *ctx, int tid, int nt);
+typedef void (*_pyblitz_work_fn)(void *ctx, int tid, int nt);
 static pthread_mutex_t _par_dispatch_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t _par_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t _par_start_cv = PTHREAD_COND_INITIALIZER;
@@ -191,16 +191,16 @@ static _Atomic int _par_sleeping = 0;
 static _Atomic int _par_main_sleeping = 0;
 static _Atomic int _par_active_nt = 1;
 static _Alignas(64) _Atomic uint64_t _par_quiet_until_us = 0;
-static _blitzpy_work_fn _par_fn = NULL;
+static _pyblitz_work_fn _par_fn = NULL;
 static void *_par_ctx = NULL;
 
-static inline uint64_t _blitzpy_now_us(void) {{
+static inline uint64_t _pyblitz_now_us(void) {{
     struct timespec ts;
     timespec_get(&ts, TIME_UTC);
     return (uint64_t)ts.tv_sec * 1000000ULL + (uint64_t)(ts.tv_nsec / 1000L);
 }}
 
-static void *_blitzpy_worker_loop(void *arg) {{
+static void *_pyblitz_worker_loop(void *arg) {{
     int tid = (int)(intptr_t)arg;
 #ifdef __APPLE__
     (void)pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
@@ -210,18 +210,18 @@ static void *_blitzpy_worker_loop(void *arg) {{
         /* Phase 1a: short wait-free spin (skip immediately if multi-threaded callers are contending) */
         uint64_t g = atomic_load_explicit(&_par_gen, memory_order_acquire);
         if (g == my_gen && atomic_load_explicit(&_par_quiet_until_us, memory_order_relaxed) == 0) {{
-            for (int spin = 0; spin < BLITZPY_WORKER_FAST_SPIN; spin++) {{
-                _blitzpy_cpu_pause();
+            for (int spin = 0; spin < PYBLITZ_WORKER_FAST_SPIN; spin++) {{
+                _pyblitz_cpu_pause();
                 g = atomic_load_explicit(&_par_gen, memory_order_acquire);
                 if (g != my_gen || atomic_load_explicit(&_par_quiet_until_us, memory_order_relaxed) != 0) break;
             }}
         }}
         /* Phase 1b: cooperative yield spin (stays warm without starving sibling threads) */
         if (g == my_gen && atomic_load_explicit(&_par_quiet_until_us, memory_order_relaxed) == 0) {{
-            for (int y = 0; y < BLITZPY_WORKER_YIELD_SPIN; y++) {{
+            for (int y = 0; y < PYBLITZ_WORKER_YIELD_SPIN; y++) {{
                 sched_yield();
                 for (int s = 0; s < 64; s++) {{
-                    _blitzpy_cpu_pause();
+                    _pyblitz_cpu_pause();
                     g = atomic_load_explicit(&_par_gen, memory_order_acquire);
                     if (g != my_gen || atomic_load_explicit(&_par_quiet_until_us, memory_order_relaxed) != 0) break;
                 }}
@@ -239,7 +239,7 @@ static void *_blitzpy_worker_loop(void *arg) {{
             pthread_mutex_unlock(&_par_mu);
         }}
         my_gen = g;
-        _blitzpy_work_fn fn = _par_fn;
+        _pyblitz_work_fn fn = _par_fn;
         void *ctx = _par_ctx;
         int nt = atomic_load_explicit(&_par_active_nt, memory_order_relaxed);
 
@@ -260,29 +260,29 @@ static void *_blitzpy_worker_loop(void *arg) {{
 }}
 
 /* Returns effective thread count (>= 1) if executed, or 0 if pool is busy/contended. */
-static int _blitzpy_local_pool_run(_blitzpy_work_fn fn, void *ctx, int nt) {{
+static int _pyblitz_local_pool_run(_pyblitz_work_fn fn, void *ctx, int nt) {{
     if (nt <= 1) {{
         fn(ctx, 0, 1);
         return 1;
     }}
-    if (nt > BLITZPY_MAX_THREADS) nt = BLITZPY_MAX_THREADS;
+    if (nt > PYBLITZ_MAX_THREADS) nt = PYBLITZ_MAX_THREADS;
     uint64_t quiet_until = atomic_load_explicit(&_par_quiet_until_us, memory_order_relaxed);
     if (__builtin_expect(quiet_until != 0, 0)) {{
-        if (_blitzpy_now_us() < quiet_until) {{
+        if (_pyblitz_now_us() < quiet_until) {{
             return 0;
         }}
         atomic_store_explicit(&_par_quiet_until_us, 0, memory_order_relaxed);
     }}
     if (pthread_mutex_trylock(&_par_dispatch_mu) != 0) {{
-        atomic_store_explicit(&_par_quiet_until_us, _blitzpy_now_us() + 500ULL, memory_order_relaxed);
+        atomic_store_explicit(&_par_quiet_until_us, _pyblitz_now_us() + 500ULL, memory_order_relaxed);
         return 0;
     }}
     if (!atomic_load_explicit(&_par_inited, memory_order_acquire)) {{
-        int target_nt = _blitzpy_detect_threads();
+        int target_nt = _pyblitz_detect_threads();
         int spawned = 0;
         for (int i = 1; i < target_nt; i++) {{
             pthread_t th;
-            if (pthread_create(&th, NULL, _blitzpy_worker_loop, (void *)(intptr_t)(spawned + 1)) == 0) {{
+            if (pthread_create(&th, NULL, _pyblitz_worker_loop, (void *)(intptr_t)(spawned + 1)) == 0) {{
                 pthread_detach(th);
                 spawned++;
             }}
@@ -314,14 +314,14 @@ static int _blitzpy_local_pool_run(_blitzpy_work_fn fn, void *ctx, int nt) {{
 
     /* Phase 1a: short wait-free spin for fast worker completion */
     if (atomic_load_explicit(&_par_remaining, memory_order_acquire) > 0) {{
-        for (int spin = 0; spin < BLITZPY_MAIN_FAST_SPIN; spin++) {{
-            _blitzpy_cpu_pause();
+        for (int spin = 0; spin < PYBLITZ_MAIN_FAST_SPIN; spin++) {{
+            _pyblitz_cpu_pause();
             if (atomic_load_explicit(&_par_remaining, memory_order_acquire) == 0) break;
         }}
     }}
     /* Phase 1b: cooperative yield so any preempted worker gets scheduled immediately */
     if (__builtin_expect(atomic_load_explicit(&_par_remaining, memory_order_acquire) > 0, 0)) {{
-        for (int y = 0; y < BLITZPY_MAIN_YIELD_SPIN; y++) {{
+        for (int y = 0; y < PYBLITZ_MAIN_YIELD_SPIN; y++) {{
             sched_yield();
             if (atomic_load_explicit(&_par_remaining, memory_order_acquire) == 0) break;
         }}
@@ -340,15 +340,15 @@ static int _blitzpy_local_pool_run(_blitzpy_work_fn fn, void *ctx, int nt) {{
     return eff_nt;
 }}
 
-typedef int (*_blitzpy_pool_run_fn)(_blitzpy_work_fn fn, void *ctx, int nt);
-static _Atomic uintptr_t _blitzpy_shared_pool_run_ptr = 0;
+typedef int (*_pyblitz_pool_run_fn)(_pyblitz_work_fn fn, void *ctx, int nt);
+static _Atomic uintptr_t _pyblitz_shared_pool_run_ptr = 0;
 
-static inline int _blitzpy_pool_run(_blitzpy_work_fn fn, void *ctx, int nt) {{
-    uintptr_t p_raw = atomic_load_explicit(&_blitzpy_shared_pool_run_ptr, memory_order_acquire);
+static inline int _pyblitz_pool_run(_pyblitz_work_fn fn, void *ctx, int nt) {{
+    uintptr_t p_raw = atomic_load_explicit(&_pyblitz_shared_pool_run_ptr, memory_order_acquire);
     if (__builtin_expect(p_raw != 0, 1)) {{
-        return ((_blitzpy_pool_run_fn)p_raw)(fn, ctx, nt);
+        return ((_pyblitz_pool_run_fn)p_raw)(fn, ctx, nt);
     }}
-    return _blitzpy_local_pool_run(fn, ctx, nt);
+    return _pyblitz_local_pool_run(fn, ctx, nt);
 }}
 {simd_math_trampolines}"""
 
@@ -528,12 +528,12 @@ def emit_parallel_float_simd_kernel(
         max_div = 64
     elif has_transcendental:
         threshold = FLOAT_TRANSCENDENTAL_THRESHOLD
-        max_chunks = BLITZPY_MAX_THREADS
-        max_div = BLITZPY_MAX_THREADS
+        max_chunks = PYBLITZ_MAX_THREADS
+        max_div = PYBLITZ_MAX_THREADS
     else:
         threshold = max(16384, FLOAT_FLAT_THRESHOLD // max(1, num_bufs))
-        max_chunks = BLITZPY_MAX_THREADS
-        max_div = BLITZPY_MAX_THREADS
+        max_chunks = PYBLITZ_MAX_THREADS
+        max_div = PYBLITZ_MAX_THREADS
 
     all_seq_params = [
         p
@@ -610,8 +610,8 @@ def emit_parallel_float_simd_kernel(
     if use_static_chunks:
         par_ctx_and_trampoline = f"""typedef struct {{
 {struct_fields}
-    double partials[BLITZPY_MAX_THREADS];
-    ExecStatus statuses[BLITZPY_MAX_THREADS];
+    double partials[PYBLITZ_MAX_THREADS];
+    ExecStatus statuses[PYBLITZ_MAX_THREADS];
 }} _{kernel_name}_ParCtx;
 
 static void _{kernel_name}_trampoline(void *vctx, int tid, int nt) {{
@@ -622,14 +622,14 @@ static void _{kernel_name}_trampoline(void *vctx, int tid, int nt) {{
 }}"""
         if has_transcendental:
             req_nt_code = (
-                "    int _req_nt = (_par_trips < BLITZPY_MAX_THREADS) ? (int)_par_trips : BLITZPY_MAX_THREADS;"
+                "    int _req_nt = (_par_trips < PYBLITZ_MAX_THREADS) ? (int)_par_trips : PYBLITZ_MAX_THREADS;"
             )
         else:
             min_chunk = max(4096, 16384 // max(1, num_bufs))
             req_nt_code = (
                 f"    int _req_nt = (int)(_par_trips / {min_chunk});\n"
                 f"    if (_req_nt < 1) _req_nt = 1;\n"
-                f"    if (_req_nt > BLITZPY_MAX_THREADS) _req_nt = BLITZPY_MAX_THREADS;"
+                f"    if (_req_nt > PYBLITZ_MAX_THREADS) _req_nt = PYBLITZ_MAX_THREADS;"
             )
         ctx_queue_init = ""
     else:
@@ -638,8 +638,8 @@ static void _{kernel_name}_trampoline(void *vctx, int tid, int nt) {{
     int _n_chunks;
     _Alignas(64) _Atomic int _next_chunk;
     _Atomic int _abort;
-    double partials[BLITZPY_MAX_THREADS];
-    ExecStatus statuses[BLITZPY_MAX_THREADS];
+    double partials[PYBLITZ_MAX_THREADS];
+    ExecStatus statuses[PYBLITZ_MAX_THREADS];
 }} _{kernel_name}_ParCtx;
 
 static void _{kernel_name}_trampoline(void *vctx, int tid, int nt) {{
@@ -665,7 +665,7 @@ static void _{kernel_name}_trampoline(void *vctx, int tid, int nt) {{
     c->statuses[tid] = _st;
 }}"""
         req_nt_code = (
-            "    int _req_nt = (_par_trips < BLITZPY_MAX_THREADS) ? (int)_par_trips : BLITZPY_MAX_THREADS;"
+            "    int _req_nt = (_par_trips < PYBLITZ_MAX_THREADS) ? (int)_par_trips : PYBLITZ_MAX_THREADS;"
         )
         ctx_queue_init = (
             f"    ctx._n_chunks = (_par_trips < {max_chunks}) ? (int)_par_trips : {max_chunks};\n"
@@ -695,8 +695,8 @@ static ExecStatus {kernel_name}_slice({slice_params}) {{
     _{kernel_name}_ParCtx ctx;
 {ctx_init}
 {ctx_queue_init}{req_nt_code}
-    int nt = _blitzpy_pool_run(_{kernel_name}_trampoline, &ctx, _req_nt);
-    BLITZPY_STAT_INC(_stat_parallel_hits);
+    int nt = _pyblitz_pool_run(_{kernel_name}_trampoline, &ctx, _req_nt);
+    PYBLITZ_STAT_INC(_stat_parallel_hits);
     if (__builtin_expect(nt == 0, 0)) {{
         return {kernel_name}_seq({seq_call_args});
     }}
@@ -807,8 +807,8 @@ typedef struct {{
     int _n_chunks;
     _Alignas(64) _Atomic int _next_chunk;
     _Atomic int _abort;
-    int64_t partials[BLITZPY_MAX_THREADS];
-    ExecStatus statuses[BLITZPY_MAX_THREADS];
+    int64_t partials[PYBLITZ_MAX_THREADS];
+    ExecStatus statuses[PYBLITZ_MAX_THREADS];
 }} __tier2_kernel_ParCtx;
 
 static void _tier2_trampoline(void *vctx, int tid, int nt) {{
@@ -854,9 +854,9 @@ static ExecStatus _tier2_kernel({k_params}) {{
     ctx._n_chunks = (_par_trips < {max_chunks}) ? (int)_par_trips : {max_chunks};
     atomic_store_explicit(&ctx._next_chunk, 0, memory_order_relaxed);
     atomic_store_explicit(&ctx._abort, 0, memory_order_relaxed);
-    int _req_nt = (_par_trips < BLITZPY_MAX_THREADS) ? (int)_par_trips : BLITZPY_MAX_THREADS;
-    int nt = _blitzpy_pool_run(_tier2_trampoline, &ctx, _req_nt);
-    BLITZPY_STAT_INC(_stat_parallel_hits);
+    int _req_nt = (_par_trips < PYBLITZ_MAX_THREADS) ? (int)_par_trips : PYBLITZ_MAX_THREADS;
+    int nt = _pyblitz_pool_run(_tier2_trampoline, &ctx, _req_nt);
+    PYBLITZ_STAT_INC(_stat_parallel_hits);
     if (__builtin_expect(nt == 0, 0)) {{
         return _tier2_kernel_seq({seq_call_args});
     }}
@@ -1235,7 +1235,7 @@ typedef struct {{
     int _n_chunks;
     _Alignas(64) _Atomic int _next_chunk;
     _Atomic int _abort;
-    ExecStatus statuses[BLITZPY_MAX_THREADS];
+    ExecStatus statuses[PYBLITZ_MAX_THREADS];
 }} _{tag}_ParCtx;
 
 static void _{tag}_trampoline(void *vctx, int tid, int nt) {{
@@ -1279,9 +1279,9 @@ static void _{tag}_trampoline(void *vctx, int tid, int nt) {{
             main_emitter._emit(f"_ctx_{tag}._n_chunks = (_stop_{tag} < 64) ? (int)_stop_{tag} : 64;")
             main_emitter._emit(f"atomic_store_explicit(&_ctx_{tag}._next_chunk, 0, memory_order_relaxed);")
             main_emitter._emit(f"atomic_store_explicit(&_ctx_{tag}._abort, 0, memory_order_relaxed);")
-            main_emitter._emit(f"int _req_{tag} = (_stop_{tag} < BLITZPY_MAX_THREADS) ? (int)_stop_{tag} : BLITZPY_MAX_THREADS;")
-            main_emitter._emit(f"int _nt_{tag} = _blitzpy_pool_run(_{tag}_trampoline, &_ctx_{tag}, _req_{tag});")
-            main_emitter._emit("BLITZPY_STAT_INC(_stat_parallel_hits);")
+            main_emitter._emit(f"int _req_{tag} = (_stop_{tag} < PYBLITZ_MAX_THREADS) ? (int)_stop_{tag} : PYBLITZ_MAX_THREADS;")
+            main_emitter._emit(f"int _nt_{tag} = _pyblitz_pool_run(_{tag}_trampoline, &_ctx_{tag}, _req_{tag});")
+            main_emitter._emit("PYBLITZ_STAT_INC(_stat_parallel_hits);")
             main_emitter._emit(f"if (__builtin_expect(_nt_{tag} == 0, 0)) {{")
             main_emitter.indent += 1
             main_emitter._emit(f"ExecStatus _ls_{tag} = {tag}_slice({seq_args});")
@@ -1338,7 +1338,7 @@ static void _{tag}_trampoline(void *vctx, int tid, int nt) {{
             out_decls = [f"double *_out_{av}" for av in acc_vars]
             sl_sig_params = ", ".join([d for d, _ in slice_decls] + ["int64_t _cs", "int64_t _ce"] + out_decls)
             ctx_fields = "\n".join(f"    {d.replace('restrict ', '')};" for d, _ in slice_decls)
-            partials_fields = "\n".join(f"    double partials_{av}[BLITZPY_MAX_THREADS];" for av in acc_vars)
+            partials_fields = "\n".join(f"    double partials_{av}[PYBLITZ_MAX_THREADS];" for av in acc_vars)
             tramp_args = ", ".join(f"c->{d.split()[-1].lstrip('*')}" for d, _ in slice_decls)
             ctx_init = "\n".join(
                 f"    _ctx_{tag}.{d.split()[-1].lstrip('*')} = {expr_n};"
@@ -1365,7 +1365,7 @@ typedef struct {{
     _Alignas(64) _Atomic int _next_chunk;
     _Atomic int _abort;
 {partials_fields}
-    ExecStatus statuses[BLITZPY_MAX_THREADS];
+    ExecStatus statuses[PYBLITZ_MAX_THREADS];
 }} _{tag}_ParCtx;
 
 static void _{tag}_trampoline(void *vctx, int tid, int nt) {{
@@ -1410,9 +1410,9 @@ static void _{tag}_trampoline(void *vctx, int tid, int nt) {{
             main_emitter._emit(f"_ctx_{tag}._n_chunks = (_stop_{tag} < 64) ? (int)_stop_{tag} : 64;")
             main_emitter._emit(f"atomic_store_explicit(&_ctx_{tag}._next_chunk, 0, memory_order_relaxed);")
             main_emitter._emit(f"atomic_store_explicit(&_ctx_{tag}._abort, 0, memory_order_relaxed);")
-            main_emitter._emit(f"int _req_{tag} = (_stop_{tag} < BLITZPY_MAX_THREADS) ? (int)_stop_{tag} : BLITZPY_MAX_THREADS;")
-            main_emitter._emit(f"int _nt_{tag} = _blitzpy_pool_run(_{tag}_trampoline, &_ctx_{tag}, _req_{tag});")
-            main_emitter._emit("BLITZPY_STAT_INC(_stat_parallel_hits);")
+            main_emitter._emit(f"int _req_{tag} = (_stop_{tag} < PYBLITZ_MAX_THREADS) ? (int)_stop_{tag} : PYBLITZ_MAX_THREADS;")
+            main_emitter._emit(f"int _nt_{tag} = _pyblitz_pool_run(_{tag}_trampoline, &_ctx_{tag}, _req_{tag});")
+            main_emitter._emit("PYBLITZ_STAT_INC(_stat_parallel_hits);")
             main_emitter._emit(f"if (__builtin_expect(_nt_{tag} == 0, 0)) {{")
             main_emitter.indent += 1
             main_emitter._emit(seq_p_decls)

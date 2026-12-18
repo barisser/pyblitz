@@ -54,12 +54,12 @@ def resolve_cache_dir(cache_dir: str | Path | None = None) -> Path:
     """Resolve a writable cache directory without ever writing into site-packages."""
     if cache_dir is not None:
         return Path(cache_dir).expanduser()
-    env_dir = os.environ.get("BLITZPY_CACHE_DIR", "").strip()
+    env_dir = os.environ.get("PYBLITZ_CACHE_DIR", "").strip()
     if env_dir:
         return Path(env_dir).expanduser()
     try:
         cwd = Path.cwd()
-        cwd_cache = cwd / ".blitzpy_cache"
+        cwd_cache = cwd / ".pyblitz_cache"
         if cwd_cache.exists():
             if os.access(cwd_cache, os.W_OK):
                 return cwd_cache
@@ -68,7 +68,7 @@ def resolve_cache_dir(cache_dir: str | Path | None = None) -> Path:
     except OSError:
         pass
     uid = getattr(os, "getuid", lambda: "user")()
-    return Path(tempfile.gettempdir()) / f"blitzpy_cache_{uid}"
+    return Path(tempfile.gettempdir()) / f"pyblitz_cache_{uid}"
 
 
 def _get_thread_lock(lock_key: str) -> threading.Lock:
@@ -173,7 +173,7 @@ def build_native_extension(
         f"{sorted((k, v.enabled) for k, v in plan.tiers.items())}"
     )
     key_hash = hashlib.sha256(cache_key_payload.encode("utf-8")).hexdigest()[:12]
-    module_name = f"_blitzpy_{facts.name}_{key_hash}"
+    module_name = f"_pyblitz_{facts.name}_{key_hash}"
     ext_suffix = sysconfig.get_config_var("EXT_SUFFIX") or ".so"
 
     c_path = cache_dir / f"{module_name}.c"

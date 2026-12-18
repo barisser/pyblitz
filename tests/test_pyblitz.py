@@ -1,4 +1,4 @@
-"""Comprehensive regression & safety test suite for blitzpy."""
+"""Comprehensive regression & safety test suite for pyblitz."""
 
 from __future__ import annotations
 
@@ -12,18 +12,18 @@ import sys
 import tempfile
 import unittest
 
-from blitzpy import (
+from pyblitz import (
     PackedRecords,
     SpeculativeCompiler,
     build_aot_artifact,
     run_python_script,
     spec_compile,
 )
-from blitzpy.cli import main as cli_main
-from blitzpy.models import GatePolicy
-from blitzpy.static_analyzer import analyze_function
-from blitzpy.verifier import TestCase, generate_auto_fuzz_cases, verify_compiled_function
-from blitzpy.workloads import (
+from pyblitz.cli import main as cli_main
+from pyblitz.models import GatePolicy
+from pyblitz.static_analyzer import analyze_function
+from pyblitz.verifier import TestCase, generate_auto_fuzz_cases, verify_compiled_function
+from pyblitz.workloads import (
     TrackedDict,
     WeirdFloat,
     WeirdInt,
@@ -139,7 +139,7 @@ return EXEC_OK;
         )
 
 
-class TestBlitzPy(unittest.TestCase):
+class TestPyBlitz(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.cache_dir = Path(self._tmp.name)
@@ -470,13 +470,13 @@ class TestBlitzPy(unittest.TestCase):
         probe_code = (
             "import json, physics_sim; "
             "val = physics_sim.main(); "
-            "print(json.dumps({'val': val, 'status': physics_sim.__blitzpy_status__(), 'stats': physics_sim.__blitzpy_stats__()}))"
+            "print(json.dumps({'val': val, 'status': physics_sim.__pyblitz_status__(), 'stats': physics_sim.__pyblitz_stats__()}))"
         )
 
         # 1. Normal import: hits verified native Tier 3 + zero-copy!
         env = dict(os.environ)
         env["PYTHONPATH"] = f"{dist_dir}:{root}"
-        env.pop("BLITZPY_DISABLE_NATIVE", None)
+        env.pop("PYBLITZ_DISABLE_NATIVE", None)
         p1 = subprocess.run([sys.executable, "-c", probe_code], env=env, capture_output=True, text=True, check=True)
         d1 = json.loads(p1.stdout.strip())
         self.assertEqual(d1["status"]["nbody_energy"], "native_verified")
@@ -484,9 +484,9 @@ class TestBlitzPy(unittest.TestCase):
         self.assertGreater(d1["stats"]["nbody_energy"]["zerocopy_hits"], 0)
         self.assertGreater(d1["stats"]["particle_kinetic_energy"]["zerocopy_hits"], 0)
 
-        # 2. Emergency kill-switch BLITZPY_DISABLE_NATIVE=1: 100% pure Python, exact same result!
+        # 2. Emergency kill-switch PYBLITZ_DISABLE_NATIVE=1: 100% pure Python, exact same result!
         env_kill = dict(env)
-        env_kill["BLITZPY_DISABLE_NATIVE"] = "1"
+        env_kill["PYBLITZ_DISABLE_NATIVE"] = "1"
         p2 = subprocess.run([sys.executable, "-c", probe_code], env=env_kill, capture_output=True, text=True, check=True)
         d2 = json.loads(p2.stdout.strip())
         self.assertEqual(d2["status"]["nbody_energy"], "disabled_by_env_killswitch")

@@ -1,9 +1,9 @@
-"""Dead-simple zero-config automatic acceleration for blitzpy.
+"""Dead-simple zero-config automatic acceleration for pyblitz.
 
 Supports three zero-friction workflows:
 
 1. One-line zero-config magic import:
-       import blitzpy.auto
+       import pyblitz.auto
 
    Automatically calls ``enable()``, accelerating both:
    - Newly imported user Python modules via a PEP 451 ``sys.meta_path`` hook
@@ -11,23 +11,23 @@ Supports three zero-friction workflows:
      caller-globals scanning and Python 3.12+ ``sys.monitoring`` (``PY_START``)
 
 2. Programmatic control & targeted acceleration:
-       import blitzpy
-       blitzpy.enable(include=..., exclude=..., lazy=True, verbose=False)
-       blitzpy.accelerate()            # accelerates caller's module globals in-place
-       blitzpy.accelerate(my_module)   # accelerates a module or module name in-place
-       fast_fn = blitzpy.accelerate(fn)
-       blitzpy.status()
-       blitzpy.stats()
-       blitzpy.disable()               # cleanly restores all original functions & hooks
+       import pyblitz
+       pyblitz.enable(include=..., exclude=..., lazy=True, verbose=False)
+       pyblitz.accelerate()            # accelerates caller's module globals in-place
+       pyblitz.accelerate(my_module)   # accelerates a module or module name in-place
+       fast_fn = pyblitz.accelerate(fn)
+       pyblitz.status()
+       pyblitz.stats()
+       pyblitz.disable()               # cleanly restores all original functions & hooks
 
 3. Concise JIT decorator:
-       @blitzpy.jit
+       @pyblitz.jit
        def dot(a, b): ...
 
 Environment variables:
-   BLITZPY_DISABLE_NATIVE=1   Emergency kill-switch (all auto-acceleration is a no-op)
-   BLITZPY_AUTO_VERBOSE=1     Print concise acceleration summaries to stderr
-   BLITZPY_CACHE_DIR=<path>   Override default native extension cache directory
+   PYBLITZ_DISABLE_NATIVE=1   Emergency kill-switch (all auto-acceleration is a no-op)
+   PYBLITZ_AUTO_VERBOSE=1     Print concise acceleration summaries to stderr
+   PYBLITZ_CACHE_DIR=<path>   Override default native extension cache directory
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ from types import FrameType, ModuleType
 from typing import Any, Callable, Iterable
 
 class _CallableAutoModule(ModuleType):
-    """Module subclass making `blitzpy.auto(...)` callable even after `import blitzpy.auto`."""
+    """Module subclass making `pyblitz.auto(...)` callable even after `import pyblitz.auto`."""
 
     def __call__(
         self,
@@ -68,27 +68,27 @@ class _CallableAutoModule(ModuleType):
         )
 
 
-# If blitzpy/__init__.py already loaded the runtime under `blitzpy._auto_impl`,
-# re-export its exact symbols/classes/manager when `import blitzpy.auto` runs,
+# If pyblitz/__init__.py already loaded the runtime under `pyblitz._auto_impl`,
+# re-export its exact symbols/classes/manager when `import pyblitz.auto` runs,
 # and trigger `enable()` automatically without duplicating classes or state.
-if __name__ == "blitzpy.auto" and "blitzpy._auto_impl" in sys.modules:
-    _impl = sys.modules["blitzpy._auto_impl"]
+if __name__ == "pyblitz.auto" and "pyblitz._auto_impl" in sys.modules:
+    _impl = sys.modules["pyblitz._auto_impl"]
     for _attr in getattr(_impl, "__all__", ()):
         globals()[_attr] = getattr(_impl, _attr)
     _MANAGER = _impl._MANAGER
-    _BlitzpyMetaPathFinder = _impl._BlitzpyMetaPathFinder
-    _BlitzpyLoaderWrapper = _impl._BlitzpyLoaderWrapper
+    _PyBlitzMetaPathFinder = _impl._PyBlitzMetaPathFinder
+    _PyBlitzLoaderWrapper = _impl._PyBlitzLoaderWrapper
     _LazyAutoCallable = _impl._LazyAutoCallable
     _AutoManager = _impl._AutoManager
     __all__ = list(getattr(_impl, "__all__", ()))
     sys.modules[__name__].__class__ = _CallableAutoModule
     enable()  # type: ignore[name-defined]  # noqa: F821
 else:
-    from blitzpy.ai_planner import create_planner
-    from blitzpy.compiler import SpeculativeCompiler
-    from blitzpy.decorator import SpecCompiledWrapper, _discover_module_helpers, spec_compile
-    from blitzpy.models import CompiledFunction, GatePolicy
-    from blitzpy.static_analyzer import analyze_function
+    from pyblitz.ai_planner import create_planner
+    from pyblitz.compiler import SpeculativeCompiler
+    from pyblitz.decorator import SpecCompiledWrapper, _discover_module_helpers, spec_compile
+    from pyblitz.models import CompiledFunction, GatePolicy
+    from pyblitz.static_analyzer import analyze_function
 
     jit = spec_compile
 
@@ -112,19 +112,19 @@ else:
         return os.environ.get(name, "").strip().lower() in _TRUTHY_VALUES
 
     def _is_native_disabled() -> bool:
-        return _env_truthy("BLITZPY_DISABLE_NATIVE")
+        return _env_truthy("PYBLITZ_DISABLE_NATIVE")
 
     def _is_env_verbose() -> bool:
-        return _env_truthy("BLITZPY_AUTO_VERBOSE")
+        return _env_truthy("PYBLITZ_AUTO_VERBOSE")
 
     def _default_cache_dir(cache_dir: str | Path | None = None) -> Path:
         if cache_dir is not None:
             return Path(cache_dir)
-        env_dir = os.environ.get("BLITZPY_CACHE_DIR", "").strip()
+        env_dir = os.environ.get("PYBLITZ_CACHE_DIR", "").strip()
         if env_dir:
             return Path(env_dir)
         try:
-            cwd_cache = Path.cwd() / ".blitzpy_cache"
+            cwd_cache = Path.cwd() / ".pyblitz_cache"
             if cwd_cache.exists():
                 if os.access(cwd_cache, os.W_OK):
                     return cwd_cache
@@ -133,10 +133,10 @@ else:
         except OSError:
             pass
         uid = getattr(os, "getuid", lambda: "user")()
-        return Path(tempfile.gettempdir()) / f"blitzpy_cache_{uid}"
+        return Path(tempfile.gettempdir()) / f"pyblitz_cache_{uid}"
 
     # ------------------------------------------------------------------
-    # Module & path filtering (strictly skip stdlib, site-packages, blitzpy, test runners)
+    # Module & path filtering (strictly skip stdlib, site-packages, pyblitz, test runners)
     # ------------------------------------------------------------------
 
     _STDLIB_NAMES: frozenset[str] = frozenset(getattr(sys, "stdlib_module_names", ()))
@@ -146,7 +146,7 @@ else:
         | _BUILTIN_NAMES
         | frozenset(
             {
-                "blitzpy",
+                "pyblitz",
                 "unittest",
                 "pytest",
                 "_pytest",
@@ -205,9 +205,9 @@ else:
                     prefixes.add(os.path.realpath(usp))
             except Exception:
                 pass
-            # Always exclude blitzpy's own package directory
-            blitzpy_pkg_dir = os.path.realpath(str(Path(__file__).resolve().parent))
-            prefixes.add(blitzpy_pkg_dir)
+            # Always exclude pyblitz's own package directory
+            pyblitz_pkg_dir = os.path.realpath(str(Path(__file__).resolve().parent))
+            prefixes.add(pyblitz_pkg_dir)
             _SKIP_PATH_PREFIXES_CACHE = tuple(sorted(prefixes))
             return _SKIP_PATH_PREFIXES_CACHE
 
@@ -233,7 +233,7 @@ else:
         if not mod_name:
             return False
         top = mod_name.split(".", 1)[0]
-        if top == "blitzpy" or top.startswith("_blitzpy_") or top.startswith("_sysconfigdata"):
+        if top == "pyblitz" or top.startswith("_pyblitz_") or top.startswith("_sysconfigdata"):
             return False
         if top in _SKIP_TOP_LEVEL:
             return False
@@ -305,7 +305,7 @@ else:
         mod_name = frame.f_globals.get("__name__", "")
         if not isinstance(mod_name, str):
             return False
-        if mod_name == "blitzpy" or mod_name.startswith("blitzpy."):
+        if mod_name == "pyblitz" or mod_name.startswith("pyblitz."):
             return True
         if (
             mod_name == "importlib"
@@ -411,10 +411,10 @@ else:
 
         def __repr__(self) -> str:
             state = "compiled" if self._native_callable is not None else "lazy"
-            return f"<blitzpy.auto {self._module_name}.{self._fn_name} ({state})>"
+            return f"<pyblitz.auto {self._module_name}.{self._fn_name} ({state})>"
 
     class _TrackedSpecWrapper(SpecCompiledWrapper):
-        """SpecCompiledWrapper that also records telemetry into blitzpy.status()/stats()."""
+        """SpecCompiledWrapper that also records telemetry into pyblitz.status()/stats()."""
 
         def __init__(
             self,
@@ -440,7 +440,7 @@ else:
     # PEP 451 MetaPathFinder & Loader Wrapper
     # ------------------------------------------------------------------
 
-    class _BlitzpyLoaderWrapper:
+    class _PyBlitzLoaderWrapper:
         """Wraps an existing PEP 451 loader to auto-accelerate eligible functions after exec_module."""
 
         def __init__(self, loader: Any, manager: _AutoManager) -> None:
@@ -465,7 +465,7 @@ else:
         def __getattr__(self, name: str) -> Any:
             return getattr(self._loader, name)
 
-    class _BlitzpyMetaPathFinder(importlib.abc.MetaPathFinder):
+    class _PyBlitzMetaPathFinder(importlib.abc.MetaPathFinder):
         """PEP 451 sys.meta_path finder that wraps loaders for eligible user Python modules."""
 
         def __init__(self, manager: _AutoManager) -> None:
@@ -498,7 +498,7 @@ else:
             try:
                 spec: importlib.machinery.ModuleSpec | None = None
                 for finder in list(sys.meta_path):
-                    if finder is self or isinstance(finder, _BlitzpyMetaPathFinder):
+                    if finder is self or isinstance(finder, _PyBlitzMetaPathFinder):
                         continue
                     find_spec_fn = getattr(finder, "find_spec", None)
                     if find_spec_fn is None:
@@ -514,12 +514,12 @@ else:
                     return None
                 if not hasattr(spec.loader, "exec_module"):
                     return spec
-                if isinstance(spec.loader, _BlitzpyLoaderWrapper):
+                if isinstance(spec.loader, _PyBlitzLoaderWrapper):
                     return spec
                 if not _is_eligible_origin(spec.origin):
                     return spec
 
-                spec.loader = _BlitzpyLoaderWrapper(spec.loader, self._manager)  # type: ignore[assignment]
+                spec.loader = _PyBlitzLoaderWrapper(spec.loader, self._manager)  # type: ignore[assignment]
                 return spec
             finally:
                 in_progress.discard(fullname)
@@ -538,7 +538,7 @@ else:
             self._verbose = False
             self._cache_dir: Path = _default_cache_dir()
 
-            self._finder: _BlitzpyMetaPathFinder | None = None
+            self._finder: _PyBlitzMetaPathFinder | None = None
             self._monitoring_tool_id: int | None = None
             self._monitoring_tls = threading.local()
 
@@ -574,7 +574,7 @@ else:
         def _log(self, msg: str, verbose: bool | None = None) -> None:
             if self._effective_verbose(verbose):
                 try:
-                    sys.stderr.write(f"[blitzpy] {msg}\n")
+                    sys.stderr.write(f"[pyblitz] {msg}\n")
                 except Exception:
                     pass
 
@@ -609,7 +609,7 @@ else:
             caller_frame: FrameType | None = None,
         ) -> dict[str, Any]:
             if _is_native_disabled():
-                self._log("BLITZPY_DISABLE_NATIVE is set; auto-acceleration disabled.", verbose)
+                self._log("PYBLITZ_DISABLE_NATIVE is set; auto-acceleration disabled.", verbose)
                 return self.status()
 
             # Pre-warm stdlib/site-packages skip prefixes BEFORE installing import/monitoring hooks
@@ -626,7 +626,7 @@ else:
 
                 # Mechanism 1: PEP 451 sys.meta_path finder
                 if self._finder is None or self._finder not in sys.meta_path:
-                    self._finder = _BlitzpyMetaPathFinder(self)
+                    self._finder = _PyBlitzMetaPathFinder(self)
                     sys.meta_path.insert(0, self._finder)
 
                 # Mechanism 2: Python 3.12+ sys.monitoring (PY_START)
@@ -674,7 +674,7 @@ else:
                 sys.meta_path[:] = [
                     f
                     for f in sys.meta_path
-                    if f is not self._finder and not isinstance(f, _BlitzpyMetaPathFinder)
+                    if f is not self._finder and not isinstance(f, _PyBlitzMetaPathFinder)
                 ]
                 self._finder = None
 
@@ -727,7 +727,7 @@ else:
             for tid in candidates:
                 try:
                     if monitoring.get_tool(tid) is None:
-                        monitoring.use_tool_id(tid, "blitzpy_auto")
+                        monitoring.use_tool_id(tid, "pyblitz_auto")
                         chosen_tid = tid
                         break
                 except ValueError:
@@ -1268,7 +1268,7 @@ else:
             verbose: bool = False,
             cache_dir: str | Path | None = None,
         ) -> Callable[..., Any]:
-            # Already a compiled blitzpy native callable -> return idempotently
+            # Already a compiled pyblitz native callable -> return idempotently
             if id(fn) in self._native_id_to_entry:
                 return fn
 
@@ -1465,14 +1465,14 @@ else:
     # Singleton Manager + Public Module Functions
     # ------------------------------------------------------------------
 
-    _blitzpy_pkg = sys.modules.get("blitzpy")
-    _existing_mgr = getattr(_blitzpy_pkg, "_auto_manager", None) if _blitzpy_pkg is not None else None
+    _pyblitz_pkg = sys.modules.get("pyblitz")
+    _existing_mgr = getattr(_pyblitz_pkg, "_auto_manager", None) if _pyblitz_pkg is not None else None
     if isinstance(_existing_mgr, _AutoManager):
         _MANAGER = _existing_mgr
     else:
         _MANAGER = _AutoManager()
-        if _blitzpy_pkg is not None:
-            setattr(_blitzpy_pkg, "_auto_manager", _MANAGER)
+        if _pyblitz_pkg is not None:
+            setattr(_pyblitz_pkg, "_auto_manager", _MANAGER)
 
     def enable(
         include: str | Iterable[str] | None = None,
@@ -1569,7 +1569,7 @@ else:
             )
 
         raise TypeError(
-            "blitzpy.accelerate() expects a function, module, module name str, or None; "
+            "pyblitz.accelerate() expects a function, module, module name str, or None; "
             f"got {type(target).__name__}"
         )
 
@@ -1585,8 +1585,8 @@ else:
         """Reset live runtime telemetry counters for all auto-accelerated functions."""
         _MANAGER.reset_stats()
 
-    # Zero-config magic: `import blitzpy.auto` enables automatic acceleration immediately
-    # and keeps `blitzpy.auto(...)` callable too!
-    if __name__ == "blitzpy.auto":
+    # Zero-config magic: `import pyblitz.auto` enables automatic acceleration immediately
+    # and keeps `pyblitz.auto(...)` callable too!
+    if __name__ == "pyblitz.auto":
         sys.modules[__name__].__class__ = _CallableAutoModule
         enable()

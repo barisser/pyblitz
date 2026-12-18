@@ -33,7 +33,7 @@ def _load_script_namespace(script_path: Path, run_main_guard: bool = False) -> d
     source = script_path.read_text(encoding="utf-8")
     code = compile(source, str(script_path), "exec")
     ns: dict[str, Any] = {
-        "__name__": "__main__" if run_main_guard else "_blitzpy_loaded_script",
+        "__name__": "__main__" if run_main_guard else "_pyblitz_loaded_script",
         "__file__": str(script_path),
     }
     exec(code, ns)
@@ -78,7 +78,7 @@ def run_python_script(
     # 2. Collect all top-level user functions defined in this script
     user_funcs: dict[str, Callable[..., Any]] = {}
     for name, obj in ns.items():
-        if inspect.isfunction(obj) and getattr(obj, "__module__", None) == "_blitzpy_loaded_script":
+        if inspect.isfunction(obj) and getattr(obj, "__module__", None) == "_pyblitz_loaded_script":
             user_funcs[name] = obj
 
     compiler = SpeculativeCompiler(

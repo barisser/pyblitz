@@ -5,7 +5,7 @@ Pure Python standard library (zero external dependencies).
 
 Reads:
   - benchmarks/baseline_gate.json     (supports both minimal and expanded schemas)
-  - benchmarks/results_blitzpy.json   (optional; PyPerformance soundness & tier metrics)
+  - benchmarks/results_pyblitz.json   (optional; PyPerformance soundness & tier metrics)
   - benchmarks/results_baselines.json (optional; cross-compiler comparisons & trap counts)
 
 Usage:
@@ -29,8 +29,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_README = REPO_ROOT / "README.md"
 DEFAULT_BASELINE = REPO_ROOT / "benchmarks" / "baseline_gate.json"
 
-START_MARKER = "<!-- BLITZPY_METRICS_START -->"
-END_MARKER = "<!-- BLITZPY_METRICS_END -->"
+START_MARKER = "<!-- PYBLITZ_METRICS_START -->"
+END_MARKER = "<!-- PYBLITZ_METRICS_END -->"
 
 
 def _load_json(path: Path | None) -> dict[str, Any] | None:
@@ -188,11 +188,11 @@ def _entry_speedup(entry: dict[str, Any]) -> float | None:
         val = float(sp)
         if val > 0.0 and math.isfinite(val):
             return val
-    b_ms = entry.get("blitzpy_ms")
+    b_ms = entry.get("pyblitz_ms")
     c_ms = entry.get("cpython_ms")
     if b_ms is not None and c_ms is not None and float(b_ms) > 0.0:
         return float(c_ms) / float(b_ms)
-    b_ns = entry.get("blitzpy_ns")
+    b_ns = entry.get("pyblitz_ns")
     c_ns = entry.get("cpython_ns")
     if b_ns is not None and c_ns is not None and float(b_ns) > 0.0:
         return float(c_ns) / float(b_ns)
@@ -232,7 +232,7 @@ def _render_md_table(headers: list[str], rows: list[list[str]], align: list[str]
 
 def render_metrics_block(
     baseline_data: dict[str, Any],
-    blitzpy_results: dict[str, Any] | None = None,
+    pyblitz_results: dict[str, Any] | None = None,
     baselines_results: dict[str, Any] | None = None,
     tests_dir: Path | None = None,
 ) -> str:
@@ -293,11 +293,11 @@ def render_metrics_block(
     a4_blitz = (
         ((baselines_results or {}).get("axis4_adversarial_traps") or {})
         .get("summary", {})
-        .get("blitzpy_boxed", {})
+        .get("pyblitz_boxed", {})
     )
 
-    # PyPerformance suite fallback metadata from results_blitzpy.json (if present)
-    bp_summary = (blitzpy_results or {}).get("summary", {}) if isinstance(blitzpy_results, dict) else {}
+    # PyPerformance suite fallback metadata from results_pyblitz.json (if present)
+    bp_summary = (pyblitz_results or {}).get("summary", {}) if isinstance(pyblitz_results, dict) else {}
 
     # 1. Topline Metrics Scorecard rows
     scorecard_rows: list[list[str]] = []
@@ -305,12 +305,12 @@ def render_metrics_block(
     # Row: Boxed Compute Geomean Speedup
     boxed_note_parts = [f"{len(boxed_entries)} boxed gate kernels vs CPython"]
     if gm_boxed_cmp:
-        b_cmp = gm_boxed_cmp.get("blitzpy_boxed")
+        b_cmp = gm_boxed_cmp.get("pyblitz_boxed")
         pypy_cmp = gm_boxed_cmp.get("pypy")
         numba_cmp = gm_boxed_cmp.get("numba_unmodified")
         cmp_bits: list[str] = []
         if b_cmp is not None:
-            cmp_bits.append(f"blitzpy {_fmt_speedup(float(b_cmp))}")
+            cmp_bits.append(f"pyblitz {_fmt_speedup(float(b_cmp))}")
         if pypy_cmp is not None:
             cmp_bits.append(f"PyPy {_fmt_speedup(float(pypy_cmp))}")
         if numba_cmp is not None:
@@ -327,8 +327,8 @@ def render_metrics_block(
     zc_note_parts = [f"{len(zc_entries)} zero-copy gate kernels vs CPython"]
     if gm_zc_cmp:
         zc_bits: list[str] = []
-        if gm_zc_cmp.get("blitzpy_zerocopy") is not None:
-            zc_bits.append(f"blitzpy {_fmt_speedup(float(gm_zc_cmp['blitzpy_zerocopy']))}")
+        if gm_zc_cmp.get("pyblitz_zerocopy") is not None:
+            zc_bits.append(f"pyblitz {_fmt_speedup(float(gm_zc_cmp['pyblitz_zerocopy']))}")
         if gm_zc_cmp.get("numba_numpy") is not None:
             zc_bits.append(f"Numba+NumPy {_fmt_speedup(float(gm_zc_cmp['numba_numpy']))}")
         if gm_zc_cmp.get("cython_typed") is not None:
@@ -347,7 +347,7 @@ def render_metrics_block(
             _, pz_entry, _ = peak_zc_item
             pz_note = (
                 f"`{peak_zc_name}` "
-                f"({_fmt_ms(_entry_ms(pz_entry, 'blitzpy'))} ms vs {_fmt_ms(_entry_ms(pz_entry, 'cpython'))} ms CPython)"
+                f"({_fmt_ms(_entry_ms(pz_entry, 'pyblitz'))} ms vs {_fmt_ms(_entry_ms(pz_entry, 'cpython'))} ms CPython)"
             )
         else:
             pz_note = "Zero-copy SIMD / multi-core peak vs CPython"
@@ -363,7 +363,7 @@ def render_metrics_block(
             _, pb_entry, _ = peak_boxed_item
             pb_note = (
                 f"`{peak_boxed_name}` "
-                f"({_fmt_ms(_entry_ms(pb_entry, 'blitzpy'))} ms vs {_fmt_ms(_entry_ms(pb_entry, 'cpython'))} ms CPython)"
+                f"({_fmt_ms(_entry_ms(pb_entry, 'pyblitz'))} ms vs {_fmt_ms(_entry_ms(pb_entry, 'cpython'))} ms CPython)"
             )
         else:
             pb_note = "Peak unmodified boxed kernel vs CPython"
@@ -377,7 +377,7 @@ def render_metrics_block(
     impure_zc = benchmarks.get("impure_scale_zc_10k")
     if isinstance(impure_zc, dict):
         imp_sp = _entry_speedup(impure_zc)
-        imp_b = _entry_ms(impure_zc, "blitzpy")
+        imp_b = _entry_ms(impure_zc, "pyblitz")
         imp_c = _entry_ms(impure_zc, "cpython")
         scorecard_rows.append([
             "**Zero-Copy Atomic In-Place (`array('d')`)**",
@@ -390,7 +390,7 @@ def render_metrics_block(
     if summary.get("direct_scalar_dispatch_ns") is not None:
         direct_ns = float(summary["direct_scalar_dispatch_ns"])
     elif direct_entry is not None:
-        direct_ns = _entry_ns(direct_entry[1], "blitzpy")
+        direct_ns = _entry_ns(direct_entry[1], "pyblitz")
 
     if direct_ns is not None:
         if direct_entry is not None:
@@ -489,7 +489,7 @@ def render_metrics_block(
     for name, entry in sorted(benchmarks.items()):
         if not isinstance(entry, dict):
             continue
-        b_ms = _entry_ms(entry, "blitzpy")
+        b_ms = _entry_ms(entry, "pyblitz")
         c_ms = _entry_ms(entry, "cpython")
         sp = _entry_speedup(entry)
         kernel_rows.append([
@@ -501,7 +501,7 @@ def render_metrics_block(
         ])
 
     per_kernel_md = _render_md_table(
-        ["Benchmark", "Category / Layout", "blitzpy (ms)", "CPython (ms)", "Speedup vs CPython"],
+        ["Benchmark", "Category / Layout", "pyblitz (ms)", "CPython (ms)", "Speedup vs CPython"],
         kernel_rows,
         ["l", "l", "r", "r", "r"],
     )
@@ -528,7 +528,7 @@ def render_metrics_block(
         "",
         (
             "_To refresh after an optimization: "
-            "`python3 -m blitzpy check --update-baseline && python3 scripts/update_readme_metrics.py`._"
+            "`python3 -m pyblitz check --update-baseline && python3 scripts/update_readme_metrics.py`._"
         ),
         END_MARKER,
     ]
@@ -584,10 +584,10 @@ def main(argv: list[str] | None = None) -> int:
         help="Path to baseline_gate.json.",
     )
     parser.add_argument(
-        "--results-blitzpy",
+        "--results-pyblitz",
         type=Path,
         default=None,
-        help="Optional path to results_blitzpy.json (defaults to sibling of --baseline).",
+        help="Optional path to results_pyblitz.json (defaults to sibling of --baseline).",
     )
     parser.add_argument(
         "--results-baselines",
@@ -618,13 +618,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: invalid JSON object in {baseline_path}", file=sys.stderr)
         return 1
 
-    blitzpy_path = args.results_blitzpy or (baseline_path.parent / "results_blitzpy.json")
+    pyblitz_path = args.results_pyblitz or (baseline_path.parent / "results_pyblitz.json")
     baselines_path = args.results_baselines or (baseline_path.parent / "results_baselines.json")
     tests_dir = args.tests_dir if args.tests_dir is not None else _resolve_default_tests_dir(baseline_path)
 
     rendered = render_metrics_block(
         baseline_data=baseline_data,
-        blitzpy_results=_load_json(blitzpy_path),
+        pyblitz_results=_load_json(pyblitz_path),
         baselines_results=_load_json(baselines_path),
         tests_dir=tests_dir,
     )

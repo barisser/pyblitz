@@ -11,10 +11,10 @@ import sys
 import tempfile
 import unittest
 
-from blitzpy import PackedRecords, SpeculativeCompiler
-from blitzpy.cli import main as cli_main
-from blitzpy.models import GatePolicy
-from blitzpy.static_analyzer import analyze_function
+from pyblitz import PackedRecords, SpeculativeCompiler
+from pyblitz.cli import main as cli_main
+from pyblitz.models import GatePolicy
+from pyblitz.static_analyzer import analyze_function
 
 
 # ---------------------------------------------------------------------------
@@ -354,7 +354,7 @@ class TestCodegenEdgeAndTrapCoverage(unittest.TestCase):
 
     def test_bytes_and_bytearray_scanning(self) -> None:
         cf_cnt = self.compiler.compile_function(_bytes_count_target)
-        payload = b"abracadabra! blitzpy bytes test"
+        payload = b"abracadabra! pyblitz bytes test"
         ba = bytearray(payload)
 
         cf_cnt.reset_stats()
@@ -628,7 +628,7 @@ class TestCLIEndToEndCoverage(unittest.TestCase):
         env = dict(os.environ)
         env["PYTHONPATH"] = str(repo_root)
         proc = subprocess.run(
-            [sys.executable, "-m", "blitzpy", "install-hooks"],
+            [sys.executable, "-m", "pyblitz", "install-hooks"],
             cwd=str(repo),
             env=env,
             capture_output=True,

@@ -1,4 +1,4 @@
-# blitzpy Engineering Roadmap & TODO
+# pyblitz Engineering Roadmap & TODO
 
 Vision: Make plain Python approach C/Rust speed via **static-analysis-grounded AI compilation** with a **4-tier gated execution ladder**, **confidence-driven gate elision**, **zero-copy native layouts**, and **adversarial verification**.
 
@@ -11,7 +11,7 @@ Vision: Make plain Python approach C/Rust speed via **static-analysis-grounded A
 
 ## Milestone 2: Real-World Ergonomics (`@spec_compile` & Whole-Script Runner)
 - [x] `@spec_compile` decorator (`decorator.py`) with automatic sibling module helper discovery & telemetry
-- [x] Whole-script CLI runner (`runner.py` / `python3 -m blitzpy.cli <script.py>`) with CPython wall-clock comparison
+- [x] Whole-script CLI runner (`runner.py` / `python3 -m pyblitz.cli <script.py>`) with CPython wall-clock comparison
 
 ## Milestone 3: AI Kernel Synthesis + Automated Self-Repair Loop
 - [x] Live LLM C-kernel synthesis mode (`synthesize_tier3_kernel`) injecting custom C bodies inside the verified DEOPT harness

@@ -1,6 +1,6 @@
 """Exhaustive bit-exactness, trap, concurrency, and cross-arch portability tests for:
-  - Part 1: Multi-Core O(log k) Jump-Ahead 8-Lane LCG (`blitzpy/opt_affine_lcg.py`)
-  - Part 2: Bit-Exact 4/8-Pixel SIMD Escape-Time Loops (`blitzpy/opt_simd_mandel.py`)
+  - Part 1: Multi-Core O(log k) Jump-Ahead 8-Lane LCG (`pyblitz/opt_affine_lcg.py`)
+  - Part 2: Bit-Exact 4/8-Pixel SIMD Escape-Time Loops (`pyblitz/opt_simd_mandel.py`)
 """
 
 from __future__ import annotations
@@ -14,9 +14,9 @@ import threading
 import unittest
 
 from benchmarks.pyperf_suite import mandelbrot_count, monte_carlo_pi_lcg
-from blitzpy import SpeculativeCompiler
-from blitzpy.opt_affine_lcg import LCG_PAR_THRESHOLD, compose_lcg, lcg_jump_py
-from blitzpy.workloads import WeirdInt
+from pyblitz import SpeculativeCompiler
+from pyblitz.opt_affine_lcg import LCG_PAR_THRESHOLD, compose_lcg, lcg_jump_py
+from pyblitz.workloads import WeirdInt
 
 
 # ---------------------------------------------------------------------------
@@ -236,8 +236,8 @@ class TestOptLCGAndMandel(unittest.TestCase):
     def test_monte_carlo_pi_lcg_multicore_bit_exact_and_threshold(self) -> None:
         cf = self.compiler.compile_function(monte_carlo_pi_lcg)
         src = cf.c_source or ""
-        self.assertIn("_blitzpy_lcg_jump", src)
-        self.assertIn("_blitzpy_pool_run", src)
+        self.assertIn("_pyblitz_lcg_jump", src)
+        self.assertIn("_pyblitz_pool_run", src)
         self.assertIn("#pragma clang fp contract(off)", src)
 
         seeds = [0, 1, 42, -7, 2**31 - 1, 2**35, 2**80]
@@ -284,7 +284,7 @@ class TestOptLCGAndMandel(unittest.TestCase):
         cf_ov = self.compiler.compile_function(_lcg_overflow_trap)
 
         for cf in (cf_2s, cf_1s, cf_tmp, cf_u64, cf_even, cf_cap):
-            self.assertIn("_blitzpy_lcg_jump", cf.c_source or "")
+            self.assertIn("_pyblitz_lcg_jump", cf.c_source or "")
 
         for seed in (0, 1, 42, 2**31 - 1, -7):
             for steps in (0, 7, 16383, 16384, 16385, 25_003):
@@ -476,19 +476,19 @@ class TestOptLCGAndMandel(unittest.TestCase):
             self.assertGreater(idx_t2_entry, 0)
             pure_c = (
                 src[:idx_t2_entry]
-                + "\nvoid _blitzpy_keep_refs(void) {\n"
+                + "\nvoid _pyblitz_keep_refs(void) {\n"
                 + "    (void)_tier2_kernel;\n"
                 + "    (void)_tier3_entry;\n"
                 + "    (void)_orig_py_fn;\n"
                 + "    (void)_ATTR_SOA_COLS;\n"
-                + "    (void)_blitzpy_try_consume_cooldown;\n"
-                + "    (void)_blitzpy_mod_zero_slow;\n"
-                + "    (void)_blitzpy_unbox_f64_slow;\n"
-                + "    (void)_blitzpy_ipow_checked;\n"
-                + "    (void)_blitzpy_ipow_fast;\n"
+                + "    (void)_pyblitz_try_consume_cooldown;\n"
+                + "    (void)_pyblitz_mod_zero_slow;\n"
+                + "    (void)_pyblitz_unbox_f64_slow;\n"
+                + "    (void)_pyblitz_ipow_checked;\n"
+                + "    (void)_pyblitz_ipow_fast;\n"
                 + "    (void)_record_deopt;\n"
                 + "    (void)_canary_values_match;\n"
-                + "    (void)_blitzpy_pool_run;\n"
+                + "    (void)_pyblitz_pool_run;\n"
                 + "}\n"
             )
             cfile = self.cache_dir / f"portable_{name}.c"
@@ -521,16 +521,16 @@ class TestOptLCGAndMandel(unittest.TestCase):
         # Also run a strict ZERO-`-Wno-*` `-std=c11 -O3 -Wall -Wextra -Werror` check
         # on the emitted LCG jump-ahead worker and Mandelbrot SIMD code directly!
         lcg_src = cf_mc.c_source or ""
-        j_start = lcg_src.find("static inline uint64_t _blitzpy_lcg_jump")
+        j_start = lcg_src.find("static inline uint64_t _pyblitz_lcg_jump")
         j_end = lcg_src.find("static ExecStatus _tier2_kernel")
         self.assertGreater(j_start, 0)
         self.assertGreater(j_end, j_start)
         lcg_worker_c = (
             "#include <stdint.h>\n"
             "#include <math.h>\n"
-            "#define BLITZPY_MAX_THREADS 12\n"
+            "#define PYBLITZ_MAX_THREADS 12\n"
             + lcg_src[j_start:j_end]
-            + "\nvoid _ref_lcg(void) { (void)_blitzpy_lcg_jump; }\n"
+            + "\nvoid _ref_lcg(void) { (void)_pyblitz_lcg_jump; }\n"
         )
         # Reference the generated worker function too so zero -Wunused-function warnings fire
         import re
@@ -538,8 +538,8 @@ class TestOptLCGAndMandel(unittest.TestCase):
         self.assertIsNotNone(m_w)
         assert m_w is not None
         lcg_worker_c = lcg_worker_c.replace(
-            "(void)_blitzpy_lcg_jump;",
-            f"(void)_blitzpy_lcg_jump; (void){m_w.group(1)};",
+            "(void)_pyblitz_lcg_jump;",
+            f"(void)_pyblitz_lcg_jump; (void){m_w.group(1)};",
         )
         lcg_strict = self.cache_dir / "strict_lcg_worker.c"
         lcg_strict.write_text(lcg_worker_c, encoding="utf-8")

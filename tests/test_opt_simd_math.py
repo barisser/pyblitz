@@ -12,9 +12,9 @@ import sysconfig
 import tempfile
 import unittest
 
-from blitzpy import SpeculativeCompiler, opt_simd_math
-from blitzpy.verifier import TestCase, verify_compiled_function
-from blitzpy.workloads import WeirdFloat, WeirdInt
+from pyblitz import SpeculativeCompiler, opt_simd_math
+from pyblitz.verifier import TestCase, verify_compiled_function
+from pyblitz.workloads import WeirdFloat, WeirdInt
 from benchmarks.pyperf_suite import float_bench, inv_dist, log_sum_exp, nbody_energy
 
 
@@ -179,7 +179,7 @@ class TestOptSimdMath(unittest.TestCase):
     def test_exp_domain_accuracy_and_traps(self) -> None:
         cf = self.compiler.compile_function(scalar_exp, force_tier3=True)
         cf_inv = self.compiler.compile_function(inv_exp, force_tier3=True)
-        self.assertIn("_blitzpy_fast_exp", cf.c_source)
+        self.assertIn("_pyblitz_fast_exp", cf.c_source)
         cf.reset_stats()
 
         # Full-domain sweep over [-700, 700] + boundary points
@@ -210,8 +210,8 @@ class TestOptSimdMath(unittest.TestCase):
     def test_sin_cos_domain_accuracy_and_traps(self) -> None:
         cf_sin = self.compiler.compile_function(scalar_sin, force_tier3=True)
         cf_cos = self.compiler.compile_function(scalar_cos, force_tier3=True)
-        self.assertIn("_blitzpy_fast_sin", cf_sin.c_source)
-        self.assertIn("_blitzpy_fast_cos", cf_cos.c_source)
+        self.assertIn("_pyblitz_fast_sin", cf_sin.c_source)
+        self.assertIn("_pyblitz_fast_cos", cf_cos.c_source)
         cf_sin.reset_stats()
         cf_cos.reset_stats()
 
@@ -243,7 +243,7 @@ class TestOptSimdMath(unittest.TestCase):
     def test_log_domain_accuracy_and_traps(self) -> None:
         cf = self.compiler.compile_function(scalar_log, force_tier3=True)
         cf_b = self.compiler.compile_function(scalar_log_base, force_tier3=True)
-        self.assertIn("_blitzpy_fast_log", cf.c_source)
+        self.assertIn("_pyblitz_fast_log", cf.c_source)
         cf.reset_stats()
 
         self.assertEqual(cf(1.0), 0.0)
@@ -268,7 +268,7 @@ class TestOptSimdMath(unittest.TestCase):
             self._assert_close_or_same_exc(scalar_log_base, cf_b, (x, b), rtol=1e-7)
 
     def test_tier2_remains_strict_ieee754_libm(self) -> None:
-        """Tier 2 MUST stay 100% strict IEEE-754 libm and never call _blitzpy_fast_* or _helper_t3_*."""
+        """Tier 2 MUST stay 100% strict IEEE-754 libm and never call _pyblitz_fast_* or _helper_t3_*."""
         for fn, helpers in [
             (float_bench, {}),
             (log_sum_exp, {}),
@@ -280,7 +280,7 @@ class TestOptSimdMath(unittest.TestCase):
             t2_end = src.find("static ExecStatus _tier2_entry", t2_start)
             self.assertGreater(t2_start, 0)
             t2_body = src[t2_start:t2_end]
-            self.assertNotIn("_blitzpy_fast_", t2_body, f"Tier 2 must not use fast math in {fn.__name__}")
+            self.assertNotIn("_pyblitz_fast_", t2_body, f"Tier 2 must not use fast math in {fn.__name__}")
             self.assertNotIn("_helper_t3_", t2_body, f"Tier 2 must not call _helper_t3_ in {fn.__name__}")
 
         # Verify bit-exact / 1e-14 IEEE-754 match when clamped to Tier 2
@@ -300,8 +300,8 @@ class TestOptSimdMath(unittest.TestCase):
         rng = random.Random(12345)
         for fn in (log_sum_exp, log_sum_exp_forward):
             cf = self.compiler.compile_function(fn)
-            self.assertIn("_blitzpy_fast_online_max_exp_f64", cf.c_source)
-            self.assertIn("_blitzpy_fast_online_max_exp_pylist_f64", cf.c_source)
+            self.assertIn("_pyblitz_fast_online_max_exp_f64", cf.c_source)
+            self.assertIn("_pyblitz_fast_online_max_exp_pylist_f64", cf.c_source)
 
             # Normal sizes across tile & 4-way boundaries
             for n in [0, 1, 2, 3, 4, 5, 7, 16, 63, 64, 65, 83, 84, 255, 256, 257, 1000]:
@@ -367,9 +367,9 @@ class TestOptSimdMath(unittest.TestCase):
 
     def test_float_bench_and_sincos_fusion_and_shared_div(self) -> None:
         cf_fb = self.compiler.compile_function(float_bench)
-        self.assertIn("_blitzpy_fast_sincos", cf_fb.c_source)
-        self.assertIn("_blitzpy_fast_exp", cf_fb.c_source)
-        self.assertIn("_blitzpy_fast_log", cf_fb.c_source)
+        self.assertIn("_pyblitz_fast_sincos", cf_fb.c_source)
+        self.assertIn("_pyblitz_fast_exp", cf_fb.c_source)
+        self.assertIn("_pyblitz_fast_log", cf_fb.c_source)
         for n in [0, 1, 2, 3, 4, 5, 17, 500, 5000]:
             self._assert_close_or_same_exc(float_bench, cf_fb, (n,), rtol=1e-7)
         self._assert_close_or_same_exc(float_bench, cf_fb, (WeirdInt(5),), rtol=1e-7)
@@ -378,8 +378,8 @@ class TestOptSimdMath(unittest.TestCase):
         # Fused sincos in both orders (sin-then-cos and cos-then-sin) + huge-angle/Inf/NaN traps
         cf_sc = self.compiler.compile_function(sum_sincos_loop)
         cf_cs = self.compiler.compile_function(sum_cossin_reverse)
-        self.assertIn("_blitzpy_fast_sincos", cf_sc.c_source)
-        self.assertIn("_blitzpy_fast_sincos", cf_cs.c_source)
+        self.assertIn("_pyblitz_fast_sincos", cf_sc.c_source)
+        self.assertIn("_pyblitz_fast_sincos", cf_cs.c_source)
         for n, scale in [(0, 0.1), (1, 0.5), (200, 0.01), (10, 1e9), (5, float("inf")), (5, float("nan"))]:
             self._assert_close_or_same_exc(sum_sincos_loop, cf_sc, (n, scale), rtol=1e-7)
             self._assert_close_or_same_exc(sum_cossin_reverse, cf_cs, (n, scale), rtol=1e-7)
@@ -394,8 +394,8 @@ class TestOptSimdMath(unittest.TestCase):
         # Standalone exp sum loops (unshifted and shifted)
         cf_e1 = self.compiler.compile_function(sum_exp_list)
         cf_e2 = self.compiler.compile_function(sum_exp_shifted)
-        self.assertIn("_blitzpy_fast_exp_sum_f64", cf_e1.c_source)
-        self.assertIn("_blitzpy_fast_exp_sum_f64", cf_e2.c_source)
+        self.assertIn("_pyblitz_fast_exp_sum_f64", cf_e1.c_source)
+        self.assertIn("_pyblitz_fast_exp_sum_f64", cf_e2.c_source)
 
         rng = random.Random(7)
         xs = [rng.uniform(-3.0, 3.0) for _ in range(250)]
@@ -414,8 +414,8 @@ class TestOptSimdMath(unittest.TestCase):
         # Standalone min/max with post-loop `v` preservation + NaN in every position!
         cf_mx = self.compiler.compile_function(max_with_post_v)
         cf_mn = self.compiler.compile_function(min_forward_list)
-        self.assertIn("_blitzpy_fast_minmax_f64", cf_mx.c_source)
-        self.assertIn("_blitzpy_fast_minmax_f64", cf_mn.c_source)
+        self.assertIn("_pyblitz_fast_minmax_f64", cf_mx.c_source)
+        self.assertIn("_pyblitz_fast_minmax_f64", cf_mn.c_source)
         for data in [
             [],
             [3.5],
@@ -458,13 +458,13 @@ class TestOptSimdMath(unittest.TestCase):
             + opt_simd_math.EMIT_C_HELPERS
             + "\ndouble _probe(double x, const double *xs, Py_ssize_t n, PyObject *lst) {\n"
             "    double s, c, m1, s1, m2, s2, es, mm;\n"
-            "    _blitzpy_fast_sincos(x, &s, &c);\n"
-            "    _blitzpy_fast_online_max_exp_f64(xs, n, &m1, &s1);\n"
-            "    _blitzpy_fast_online_max_exp_pylist_f64(lst, n, &m2, &s2);\n"
-            "    _blitzpy_fast_exp_sum_pylist_f64(lst, 0, n, 0.0, &es);\n"
-            "    _blitzpy_fast_minmax_pylist_f64(lst, 0, n, 0.0, 1, &mm);\n"
-            "    return s + c + _blitzpy_fast_sin(x) + _blitzpy_fast_cos(x) + _blitzpy_fast_exp(x) + _blitzpy_fast_log(x)\n"
-            "         + _blitzpy_fast_minmax_f64(xs, 0, n, 0.0, 1) + _blitzpy_fast_exp_sum_f64(xs, 0, n, 0.0)\n"
+            "    _pyblitz_fast_sincos(x, &s, &c);\n"
+            "    _pyblitz_fast_online_max_exp_f64(xs, n, &m1, &s1);\n"
+            "    _pyblitz_fast_online_max_exp_pylist_f64(lst, n, &m2, &s2);\n"
+            "    _pyblitz_fast_exp_sum_pylist_f64(lst, 0, n, 0.0, &es);\n"
+            "    _pyblitz_fast_minmax_pylist_f64(lst, 0, n, 0.0, 1, &mm);\n"
+            "    return s + c + _pyblitz_fast_sin(x) + _pyblitz_fast_cos(x) + _pyblitz_fast_exp(x) + _pyblitz_fast_log(x)\n"
+            "         + _pyblitz_fast_minmax_f64(xs, 0, n, 0.0, 1) + _pyblitz_fast_exp_sum_f64(xs, 0, n, 0.0)\n"
             "         + m1 + s1 + m2 + s2 + es + mm;\n"
             "}\n"
         )

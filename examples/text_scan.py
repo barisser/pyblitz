@@ -1,5 +1,5 @@
 """Standalone ASCII/Unicode text & byte scanning script runnable via:
-    blitzpy run examples/text_scan.py
+    pyblitz run examples/text_scan.py
 """
 
 

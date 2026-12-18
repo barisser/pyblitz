@@ -1,4 +1,4 @@
-name: blitzpy CI
+name: pyblitz CI
 
 on:
   push:
@@ -29,7 +29,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Install blitzpy (editable, zero runtime deps)
+      - name: Install pyblitz (editable, zero runtime deps)
         run: pip install -e .
 
       - name: Run full unit, trap soundness, and concurrency test suite
@@ -38,10 +38,10 @@ jobs:
       - name: Run PyPerformance soundness gate & benchmark scorecard
         run: |
           set +e
-          python3 -m blitzpy check --skip-tests --max-regression-pct 100 --markdown-summary /tmp/blitzpy_gate_summary.md
+          python3 -m pyblitz check --skip-tests --max-regression-pct 100 --markdown-summary /tmp/pyblitz_gate_summary.md
           rc=$?
-          if [ -f /tmp/blitzpy_gate_summary.md ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-            cat /tmp/blitzpy_gate_summary.md >> "$GITHUB_STEP_SUMMARY"
+          if [ -f /tmp/pyblitz_gate_summary.md ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            cat /tmp/pyblitz_gate_summary.md >> "$GITHUB_STEP_SUMMARY"
           fi
           exit $rc
 

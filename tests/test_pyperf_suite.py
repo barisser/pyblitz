@@ -9,9 +9,9 @@ import tempfile
 import unittest
 
 from benchmarks.pyperf_suite import build_pyperf_suite, run_pyperf_suite, safe_auto_fuzz_cases
-from blitzpy import SpeculativeCompiler
-from blitzpy.verifier import TestCase, generate_auto_fuzz_cases, verify_compiled_function
-from blitzpy.workloads import WeirdFloat, WeirdInt
+from pyblitz import SpeculativeCompiler
+from pyblitz.verifier import TestCase, generate_auto_fuzz_cases, verify_compiled_function
+from pyblitz.workloads import WeirdFloat, WeirdInt
 
 
 # ---------------------------------------------------------------------------
@@ -311,7 +311,7 @@ class TestPyPerfSuiteAndCodegen(unittest.TestCase):
                 cf(float("inf"))
 
     def test_results_json_schema_if_present(self) -> None:
-        results_path = Path(__file__).resolve().parent.parent / "benchmarks" / "results_blitzpy.json"
+        results_path = Path(__file__).resolve().parent.parent / "benchmarks" / "results_pyblitz.json"
         if results_path.exists():
             data = json.loads(results_path.read_text(encoding="utf-8"))
             self.assertIn("metadata", data)

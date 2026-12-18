@@ -4,7 +4,7 @@ __pycache__/
 *.so
 *.o
 *.dylib
-.blitzpy_cache/
+.pyblitz_cache/
 .bench_venv/
 dist/
 build/

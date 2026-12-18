@@ -1,6 +1,6 @@
 {
   "metadata": {
-    "suite": "blitzpy_pyperf_suite",
+    "suite": "pyblitz_pyperf_suite",
     "timestamp_utc": "2026-12-17T19:40:23.717255+00:00",
     "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
     "machine": "arm64",

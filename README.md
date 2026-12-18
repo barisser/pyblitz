@@ -1,16 +1,16 @@
-# blitzpy
+# pyblitz
 
 **Soundness-preserving, AI-guided multi-tier speculative AOT compiler for Python.**
 
-`blitzpy` compiles plain, unmodified Python functions into SIMD + multi-core CPython C extensions (`clang -O3`) that match or beat hand-written C — sealed into deterministic, SHA-256-verified artifacts with **zero AI and zero compiler dependencies at runtime**, and **automatic fallback to safer tiers** if any runtime assumption fails.
+`pyblitz` compiles plain, unmodified Python functions into SIMD + multi-core CPython C extensions (`clang -O3`) that match or beat hand-written C — sealed into deterministic, SHA-256-verified artifacts with **zero AI and zero compiler dependencies at runtime**, and **automatic fallback to safer tiers** if any runtime assumption fails.
 
 ## Dead-Simple Usage
 
-Drop this at the top of your script — `blitzpy` automatically compiles and accelerates eligible pure-Python loops (while safely falling back to CPython for everything else):
+Drop this at the top of your script — `pyblitz` automatically compiles and accelerates eligible pure-Python loops (while safely falling back to CPython for everything else):
 
 ```python
-import blitzpy
-blitzpy.auto()  # That's it! (Or as a single line: `import blitzpy.auto`)
+import pyblitz
+pyblitz.auto()  # That's it! (Or as a single line: `import pyblitz.auto`)
 
 def dot_product(a, b):
     total = 0.0
@@ -25,7 +25,7 @@ Want to see the live speedup on your own machine right now?
 
 ```bash
 python3 examples/demo_speedup.py       # 7-kernel live speedup & soundness demo (~3s)
-python3 examples/demo_big_primes.py    # 5-second big-primes showdown: CPython vs PyPy vs Numba vs Cython vs mypyc vs blitzpy
+python3 examples/demo_big_primes.py    # 5-second big-primes showdown: CPython vs PyPy vs Numba vs Cython vs mypyc vs pyblitz
 ```
 
 ```text
@@ -41,9 +41,9 @@ python3 examples/demo_big_primes.py    # 5-second big-primes showdown: CPython v
 
 ---
 
-## Why `blitzpy`?
+## Why `pyblitz`?
 
-| Property | CPython | PyPy | Numba (`@njit`) | Cython / mypyc (`.py`) | **`blitzpy` (AOT)** |
+| Property | CPython | PyPy | Numba (`@njit`) | Cython / mypyc (`.py`) | **`pyblitz` (AOT)** |
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | Unmodified Python compatibility | 100% | 100% | Partial (`TypingError`) | 100% | **100%** |
 | Full CPython C-API ecosystem (PyTorch/NumPy/wheels) | Yes | Slow `cpyext` | Yes | Yes | **Yes** |
@@ -56,15 +56,15 @@ python3 examples/demo_big_primes.py    # 5-second big-primes showdown: CPython v
 
 ---
 
-<!-- BLITZPY_METRICS_START -->
+<!-- PYBLITZ_METRICS_START -->
 ## Live Topline Metrics Scorecard
 
 _Tracked automatically from [`benchmarks/baseline_gate.json`](benchmarks/baseline_gate.json) · Platform: `Darwin-arm64` · Python `3.14.6` · `12` CPU cores · 22 regression-gate benchmarks_
 
 | Metric | Current Best | Details / Comparison |
 | :--- | ---: | :--- |
-| **Boxed Compute Geomean Speedup** | **374.1×** | 12 boxed gate kernels vs CPython · 13-kernel baseline suite: blitzpy 52.1×, PyPy 13.8×, Numba 8.85× |
-| **Zero-Copy SIMD Geomean Speedup** | **399.3×** | 9 zero-copy gate kernels vs CPython · cross-compiler ZC suite: blitzpy 259.9×, Numba+NumPy 78.5×, Cython typed 80.2× |
+| **Boxed Compute Geomean Speedup** | **374.1×** | 12 boxed gate kernels vs CPython · 13-kernel baseline suite: pyblitz 52.1×, PyPy 13.8×, Numba 8.85× |
+| **Zero-Copy SIMD Geomean Speedup** | **399.3×** | 9 zero-copy gate kernels vs CPython · cross-compiler ZC suite: pyblitz 259.9×, Numba+NumPy 78.5×, Cython typed 80.2× |
 | **Peak Multi-Core SIMD Speedup** | **2,748×** | `particle_ke_zc_soa_50k` (0.00844 ms vs 23.182 ms CPython) |
 | **Peak Boxed Speedup** | **86,234×** | `sum_squares_range_boxed` (0.00013 ms vs 11.516 ms CPython) |
 | **Zero-Copy Atomic In-Place (`array('d')`)** | **112.9×** | `impure_scale_zc_10k` (0.00659 ms vs 0.7443 ms CPython · Two-Phase Atomic T1) |
@@ -74,7 +74,7 @@ _Tracked automatically from [`benchmarks/baseline_gate.json`](benchmarks/baselin
 
 ### Per-Kernel Current Best (`benchmarks/baseline_gate.json`)
 
-| Benchmark | Category / Layout | blitzpy (ms) | CPython (ms) | Speedup vs CPython |
+| Benchmark | Category / Layout | pyblitz (ms) | CPython (ms) | Speedup vs CPython |
 | :--- | :--- | ---: | ---: | ---: |
 | `ascii_wordcount_188kb` | Boxed (ASCII Text Scan) | 0.00676 | 7.864 | **1,163×** |
 | `conv1d_unequal_zc` | Zero-Copy (Unequal-Len `array('d')`) | 0.0126 | 7.899 | **628.2×** |
@@ -99,12 +99,12 @@ _Tracked automatically from [`benchmarks/baseline_gate.json`](benchmarks/baselin
 | `spectral_norm_AtAv_zc` | Zero-Copy (PEP 3118 `array('d')`) | 0.0188 | 13.688 | **729.2×** |
 | `sum_squares_range_boxed` | Boxed (Int Range / Closed-Form) | 0.00013 | 11.516 | **86,234×** |
 
-_To refresh after an optimization: `python3 -m blitzpy check --update-baseline && python3 scripts/update_readme_metrics.py`._
-<!-- BLITZPY_METRICS_END -->
+_To refresh after an optimization: `python3 -m pyblitz check --update-baseline && python3 scripts/update_readme_metrics.py`._
+<!-- PYBLITZ_METRICS_END -->
 
 ---
 
-## Quickstart: How to Use `blitzpy`
+## Quickstart: How to Use `pyblitz`
 
 ### Prerequisites
 - **Python 3.11+** (tested on Python 3.12 and 3.14, macOS `arm64` and Linux)
@@ -114,33 +114,33 @@ _To refresh after an optimization: `python3 -m blitzpy check --update-baseline &
 ### 1. Install
 Install directly from GitHub via `pip`:
 ```bash
-pip install git+https://github.com/barisser/blitzpy.git
+pip install git+https://github.com/barisser/pyblitz.git
 ```
-*(Or once published to PyPI: `pip install blitzpy`)*
+*(Or once published to PyPI: `pip install pyblitz`)*
 
 For local development from a clone:
 ```bash
-git clone https://github.com/barisser/blitzpy.git
-cd blitzpy
+git clone https://github.com/barisser/pyblitz.git
+cd pyblitz
 pip install -e .
 ```
 Verify the CLI works:
 ```bash
-blitzpy --version
-blitzpy --help
+pyblitz --version
+pyblitz --help
 # or via module entrypoint:
-python3 -m blitzpy --help
+python3 -m pyblitz --help
 ```
 
 ---
 
 ### 2. Dead-Simple 1-Line Acceleration (Zero Config!)
 
-Add **one line** at the top of your script or app — `blitzpy` automatically discovers and compiles eligible pure-Python functions in your imported user modules and `__main__` (while safely skipping stdlib, `site-packages`, and dynamic/unsafe functions):
+Add **one line** at the top of your script or app — `pyblitz` automatically discovers and compiles eligible pure-Python functions in your imported user modules and `__main__` (while safely skipping stdlib, `site-packages`, and dynamic/unsafe functions):
 
 ```python
-import blitzpy
-blitzpy.auto()  # That's it — pure Python loops auto-accelerate! (Or: `import blitzpy.auto`)
+import pyblitz
+pyblitz.auto()  # That's it — pure Python loops auto-accelerate! (Or: `import pyblitz.auto`)
 
 def dot_product(a, b):
     total = 0.0
@@ -154,10 +154,10 @@ print(dot_product([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]))  # Runs native C / SIMD!
 Prefer explicit control? Use any of the concise top-level helpers:
 
 ```python
-import blitzpy
+import pyblitz
 
 # Option A: Decorator on specific hot functions (concise alias for @spec_compile)
-@blitzpy.jit  # or @blitzpy.jit(lazy=True)
+@pyblitz.jit  # or @pyblitz.jit(lazy=True)
 def sum_squares(n):
     total = 0
     for i in range(n):
@@ -165,22 +165,22 @@ def sum_squares(n):
     return total
 
 # Option B: Accelerate all eligible functions in the current module (or a target module/function)
-blitzpy.accelerate()            # accelerates caller's module globals in-place
-blitzpy.accelerate(my_module)   # accelerates an already-imported module in-place
-fast_fn = blitzpy.accelerate(plain_fn)
+pyblitz.accelerate()            # accelerates caller's module globals in-place
+pyblitz.accelerate(my_module)   # accelerates an already-imported module in-place
+fast_fn = pyblitz.accelerate(plain_fn)
 
 # Option C: Programmatic toggle for imported user modules + __main__
-blitzpy.enable(include=["my_app*"], exclude=["my_app.tests*"], lazy=True, verbose=False)
+pyblitz.enable(include=["my_app*"], exclude=["my_app.tests*"], lazy=True, verbose=False)
 # ... import & run your modules ...
-print(blitzpy.status())         # accelerated functions & active tiers
-print(blitzpy.stats())          # live tier hits, zero-copy hits, deopts
-blitzpy.disable()               # cleanly restores original Python functions & hooks
+print(pyblitz.status())         # accelerated functions & active tiers
+print(pyblitz.stats())          # live tier hits, zero-copy hits, deopts
+pyblitz.disable()               # cleanly restores original Python functions & hooks
 ```
 
 Runtime environment controls work out of the box:
-- `BLITZPY_DISABLE_NATIVE=1`: instant kill-switch (turns `blitzpy.auto` / `enable()` into a pure-Python no-op).
-- `BLITZPY_AUTO_VERBOSE=1`: prints a concise summary of auto-accelerated functions.
-- Local script runner with wall-clock comparison: `blitzpy run examples/text_scan.py`.
+- `PYBLITZ_DISABLE_NATIVE=1`: instant kill-switch (turns `pyblitz.auto` / `enable()` into a pure-Python no-op).
+- `PYBLITZ_AUTO_VERBOSE=1`: prints a concise summary of auto-accelerated functions.
+- Local script runner with wall-clock comparison: `pyblitz run examples/text_scan.py`.
 
 ---
 
@@ -190,10 +190,10 @@ For production deployments where you want **no AI, no `clang`, and 0 ms JIT warm
 
 ```bash
 # 1. Build a drop-in compiled module (runs static analysis, clang -O3, and auto-fuzz verification):
-blitzpy build examples/physics_sim.py --as-module -o dist/ --canary 100
+pyblitz build examples/physics_sim.py --as-module -o dist/ --canary 100
 
 # 2. Inspect the sealed manifest, active tiers, fuzz pass counts, and SHA-256 hashes:
-blitzpy inspect dist/physics_sim
+pyblitz inspect dist/physics_sim
 ```
 
 Now import and use it like any regular Python module:
@@ -204,25 +204,25 @@ import physics_sim
 
 result = physics_sim.main()
 print("Result:", result)
-print("Load status:", physics_sim.__blitzpy_status__())
-print("Telemetry:", physics_sim.__blitzpy_stats__())
+print("Load status:", physics_sim.__pyblitz_status__())
+print("Telemetry:", physics_sim.__pyblitz_stats__())
 ```
 
 #### Production Runtime Controls (No Code Changes Required)
 - **Emergency pure-Python kill-switch:** Force 100% Tier 0 CPython immediately if you ever suspect a native issue:
   ```bash
-  BLITZPY_DISABLE_NATIVE=1 PYTHONPATH=dist python3 -c "import physics_sim; print(physics_sim.main())"
+  PYBLITZ_DISABLE_NATIVE=1 PYTHONPATH=dist python3 -c "import physics_sim; print(physics_sim.main())"
   ```
-- **Runtime canary self-healing:** Shadow-check Tier 3 against strict Tier 2/0 every `N` calls. If any divergence is ever observed, `blitzpy` returns the safe reference value on that call and permanently latches Tier 3 off:
+- **Runtime canary self-healing:** Shadow-check Tier 3 against strict Tier 2/0 every `N` calls. If any divergence is ever observed, `pyblitz` returns the safe reference value on that call and permanently latches Tier 3 off:
   ```bash
-  BLITZPY_CANARY=500 PYTHONPATH=dist python3 your_app.py
+  PYBLITZ_CANARY=500 PYTHONPATH=dist python3 your_app.py
   ```
 - **Tamper & platform protection:** Every `.so` binary and `_original.py` is SHA-256 verified against `manifest.json` on import. Missing, incompatible-arch, or tampered `.so` files automatically fall back to Tier 0 Python.
 
 Omit `--as-module` to emit a standalone runnable script bundle with `run_artifact.py`:
 
 ```bash
-blitzpy build examples/physics_sim.py -o dist/physics_sim_app --canary 100
+pyblitz build examples/physics_sim.py -o dist/physics_sim_app --canary 100
 python3 dist/physics_sim_app/run_artifact.py
 ```
 
@@ -234,10 +234,10 @@ The **exact same plain Python function** runs both boxed (`list`, `list[dict]`) 
 
 ```python
 from array import array
-import blitzpy
-from blitzpy import PackedRecords
+import pyblitz
+from pyblitz import PackedRecords
 
-@blitzpy.jit
+@pyblitz.jit
 def dot_product(a, b):
     total = 0.0
     for i in range(len(a)):
@@ -251,7 +251,7 @@ dot_product([1.0, 2.0, 3.0], [4.0, 5.0, 6.0])
 dot_product(array("d", [1.0, 2.0, 3.0]), array("d", [4.0, 5.0, 6.0]))
 
 # Dict-as-struct records -> PackedRecords SoA (~800x over CPython, 100% CPython-compatible!)
-@blitzpy.jit
+@pyblitz.jit
 def kinetic_energy(particles):
     total = 0.0
     for p in particles:
@@ -270,17 +270,17 @@ print(kinetic_energy(records))
 
 ### 5. Using Live LLMs (Gemini, OpenAI, Local Ollama)
 
-By default, `blitzpy` uses its deterministic `offline` static planner (zero API keys, zero network calls). To use a live LLM planner (and optional Tier 3 C99 kernel synthesis + compiler/verifier self-repair loop):
+By default, `pyblitz` uses its deterministic `offline` static planner (zero API keys, zero network calls). To use a live LLM planner (and optional Tier 3 C99 kernel synthesis + compiler/verifier self-repair loop):
 
 ```bash
 # Google Gemini
-GEMINI_API_KEY=... blitzpy build examples/physics_sim.py --as-module -o dist/ --provider gemini
+GEMINI_API_KEY=... pyblitz build examples/physics_sim.py --as-module -o dist/ --provider gemini
 
 # OpenAI-compatible API
-OPENAI_API_KEY=... blitzpy run examples/physics_sim.py --provider openai --model gpt-4o-mini
+OPENAI_API_KEY=... pyblitz run examples/physics_sim.py --provider openai --model gpt-4o-mini
 
 # Local Ollama
-blitzpy run examples/physics_sim.py --provider ollama --model qwen2.5-coder:7b
+pyblitz run examples/physics_sim.py --provider ollama --model qwen2.5-coder:7b
 ```
 
 Every LLM proposal is treated as **untrusted**: hard static safety vetoes, subprocess crash-isolated verification, adversarial fuzzing, and runtime gates guarantee an overconfident or hallucinating LLM can never silently corrupt outputs.
@@ -293,39 +293,39 @@ Every commit and pull request can verify soundness, tests, and topline speed aut
 
 ```bash
 # 1. One-time setup: enable per-commit soundness + speed checks (.githooks/pre-commit):
-blitzpy install-hooks
-# (Set BLITZPY_FULL_PRECOMMIT=1 to run the full unittest suite on every commit.)
+pyblitz install-hooks
+# (Set PYBLITZ_FULL_PRECOMMIT=1 to run the full unittest suite on every commit.)
 
 # 2. Run the full regression gate locally (tests + 14-kernel soundness + speed benchmarks):
-python3 -m blitzpy check
+python3 -m pyblitz check
 
 # 3. Fast soundness + speed loop while iterating (~4-15s):
-python3 -m blitzpy check --skip-tests
+python3 -m pyblitz check --skip-tests
 
 # 4. After landing an optimization, refresh the baseline snapshot AND README topline metrics for your PR diff:
-python3 -m blitzpy check --update-baseline && python3 scripts/update_readme_metrics.py
+python3 -m pyblitz check --update-baseline && python3 scripts/update_readme_metrics.py
 
 # 5. Verify README metrics are fresh (enforced in CI):
 python3 scripts/update_readme_metrics.py --check
 ```
 
-GitHub Actions CI automatically runs the full unit suite, executes `blitzpy check --skip-tests --markdown-summary ...` to publish a live benchmark & soundness scorecard in `$GITHUB_STEP_SUMMARY`, and verifies `scripts/update_readme_metrics.py --check`.
+GitHub Actions CI automatically runs the full unit suite, executes `pyblitz check --skip-tests --markdown-summary ...` to publish a live benchmark & soundness scorecard in `$GITHUB_STEP_SUMMARY`, and verifies `scripts/update_readme_metrics.py --check`.
 
 ---
 
 ## Benchmarks, Paper & Soundness Documentation
 
 - **Formal Soundness & Threat Model:** [`docs/SOUNDNESS.md`](docs/SOUNDNESS.md)
-- **Technical Report & LaTeX Manuscript:** [`paper/blitzpy_technical_report.md`](paper/blitzpy_technical_report.md) · [`paper/blitzpy.tex`](paper/blitzpy.tex)
+- **Technical Report & LaTeX Manuscript:** [`paper/pyblitz_technical_report.md`](paper/pyblitz_technical_report.md) · [`paper/pyblitz.tex`](paper/pyblitz.tex)
 - **Contributor Guide:** [`CONTRIBUTING.md`](CONTRIBUTING.md)
 - **Notes for AI Coding Agents:** [`AGENTS.md`](AGENTS.md)
 
 ### Reproducible Benchmark Suites
 ```bash
 # Quick built-in benchmark & Hand-Written C parity suite:
-python3 -m blitzpy bench
+python3 -m pyblitz bench
 
-# 14-kernel PyPerformance / scientific suite (writes benchmarks/results_blitzpy.json):
+# 14-kernel PyPerformance / scientific suite (writes benchmarks/results_pyblitz.json):
 python3 -m benchmarks.pyperf_suite
 
 # 4-way LLM grounding + self-repair ablation (writes benchmarks/results_llm_ablation.json):

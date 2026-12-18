@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Render publication-grade Markdown and LaTeX (booktabs) evaluation tables
-from blitzpy benchmark JSON artifacts.
+from pyblitz benchmark JSON artifacts.
 
 Reads (handling whichever files exist gracefully):
-  - benchmarks/results_blitzpy.json      (PyPerformance / multi-tier speedups & traps)
+  - benchmarks/results_pyblitz.json      (PyPerformance / multi-tier speedups & traps)
   - benchmarks/results_llm_ablation.json (4-way LLM ablation & self-repair study)
   - benchmarks/results_baselines.json    (Cross-compiler baseline comparison)
 
@@ -141,11 +141,11 @@ def _render_tex_table(
 
 
 # ---------------------------------------------------------------------------
-# Table 1: blitzpy Multi-Tier Speedups (results_blitzpy.json)
+# Table 1: pyblitz Multi-Tier Speedups (results_pyblitz.json)
 # ---------------------------------------------------------------------------
 
 
-def _extract_blitzpy_rows(data: Any) -> list[dict[str, Any]]:
+def _extract_pyblitz_rows(data: Any) -> list[dict[str, Any]]:
     if isinstance(data, list):
         return data
     if isinstance(data, dict):
@@ -157,12 +157,12 @@ def _extract_blitzpy_rows(data: Any) -> list[dict[str, Any]]:
     return []
 
 
-def render_blitzpy_tables(data: Any) -> tuple[str, str]:
+def render_pyblitz_tables(data: Any) -> tuple[str, str]:
     if data is None:
-        msg = "_Pending: `benchmarks/results_blitzpy.json` not yet generated._"
-        return msg, "% Pending: benchmarks/results_blitzpy.json not yet generated."
+        msg = "_Pending: `benchmarks/results_pyblitz.json` not yet generated._"
+        return msg, "% Pending: benchmarks/results_pyblitz.json not yet generated."
 
-    entries = _extract_blitzpy_rows(data)
+    entries = _extract_pyblitz_rows(data)
     md_rows: list[list[str]] = []
     tex_rows: list[list[str]] = []
 
@@ -265,8 +265,8 @@ def render_blitzpy_tables(data: Any) -> tuple[str, str]:
         ["l", "c", "r", "r", "r", "r", "r", "r", "r", "c"],
     )
     tex = _render_tex_table(
-        caption=r"Multi-tier execution latency (ms) and speedup over unmodified CPython (T0) across the \textsc{blitzpy} PyPerformance and scientific benchmark suite, including zero-copy PEP~3118 / \texttt{PackedRecords} (T3 ZC) layouts and adversarial trap verification.",
-        label="tab:blitzpy-tiers",
+        caption=r"Multi-tier execution latency (ms) and speedup over unmodified CPython (T0) across the \textsc{pyblitz} PyPerformance and scientific benchmark suite, including zero-copy PEP~3118 / \texttt{PackedRecords} (T3 ZC) layouts and adversarial trap verification.",
+        label="tab:pyblitz-tiers",
         headers=["Kernel", "Tier", "T0 (ms)", "T1 (ms)", "T2 (ms)", "T3 (ms)", "Boxed", "T3 ZC (ms)", "ZC", "Traps"],
         rows=tex_rows,
         col_spec="lcrrrrrrrr",
@@ -411,7 +411,7 @@ def render_baselines_tables(data: Any) -> tuple[str, str]:
         ("cpython_312", "CPython 3.12.13", "cpython_312"),
         ("cpython_314", "CPython 3.14.6", None),
         ("cpython_314_jit", "CPython 3.14 JIT", None),
-        ("blitzpy_boxed", "blitzpy (unmod. boxed)", "blitzpy_aot_deploy_boxed"),
+        ("pyblitz_boxed", "pyblitz (unmod. boxed)", "pyblitz_aot_deploy_boxed"),
         ("pypy", "PyPy 8.0.1 (Py 3.11)", "pypy"),
         ("cython_unmodified", "Cython 3.3.2 (unmod.)", "cython_unmodified"),
         ("mypyc_unmodified", "mypyc 2.5.0 (unmod.)", "mypyc_unmodified"),
@@ -462,7 +462,7 @@ def render_baselines_tables(data: Any) -> tuple[str, str]:
         else:
             tr_md = tr_tex = "---"
 
-        is_blitz = key == "blitzpy_boxed"
+        is_blitz = key == "pyblitz_boxed"
         md_rows.append([
             f"**{label}**" if is_blitz else label,
             f"**{rewrite}**" if is_blitz else rewrite,
@@ -508,12 +508,12 @@ def render_zerocopy_tables(data: Any) -> tuple[str, str]:
     for kname, entry in zc.items():
         sp = entry.get("speedups_vs_cpython", {})
         t_ms = entry.get("timings_ms", {})
-        ratio = entry.get("blitzpy_vs_hand_c_ratio")
+        ratio = entry.get("pyblitz_vs_hand_c_ratio")
 
         md_rows.append([
             f"`{kname}`",
             _fmt_ms(t_ms.get("cpython_312")),
-            f"**{_fmt_speedup(sp.get('blitzpy_zerocopy'), tex=False)}**",
+            f"**{_fmt_speedup(sp.get('pyblitz_zerocopy'), tex=False)}**",
             _fmt_speedup(sp.get("hand_c"), tex=False),
             f"**{ratio:.2f}x**" if ratio is not None else "---",
             _fmt_speedup(sp.get("numba_numpy"), tex=False),
@@ -522,7 +522,7 @@ def render_zerocopy_tables(data: Any) -> tuple[str, str]:
         tex_rows.append([
             rf"\texttt{{{_tex_escape(kname)}}}",
             _fmt_ms(t_ms.get("cpython_312")),
-            rf"\textbf{{{_fmt_speedup(sp.get('blitzpy_zerocopy'), tex=True)}}}",
+            rf"\textbf{{{_fmt_speedup(sp.get('pyblitz_zerocopy'), tex=True)}}}",
             _fmt_speedup(sp.get("hand_c"), tex=True),
             rf"\textbf{{{ratio:.2f}$\times$}}" if ratio is not None else "---",
             _fmt_speedup(sp.get("numba_numpy"), tex=True),
@@ -532,7 +532,7 @@ def render_zerocopy_tables(data: Any) -> tuple[str, str]:
     if gm:
         md_rows.append([
             "**Geomean**", "---",
-            f"**{_fmt_speedup(gm.get('blitzpy_zerocopy'), tex=False)}**",
+            f"**{_fmt_speedup(gm.get('pyblitz_zerocopy'), tex=False)}**",
             _fmt_speedup(gm.get("hand_c"), tex=False),
             "---",
             _fmt_speedup(gm.get("numba_numpy"), tex=False),
@@ -541,7 +541,7 @@ def render_zerocopy_tables(data: Any) -> tuple[str, str]:
         tex_rows.append(["\\midrule"])
         tex_rows.append([
             r"\textbf{Geomean}", "---",
-            rf"\textbf{{{_fmt_speedup(gm.get('blitzpy_zerocopy'), tex=True)}}}",
+            rf"\textbf{{{_fmt_speedup(gm.get('pyblitz_zerocopy'), tex=True)}}}",
             _fmt_speedup(gm.get("hand_c"), tex=True),
             "---",
             _fmt_speedup(gm.get("numba_numpy"), tex=True),
@@ -549,14 +549,14 @@ def render_zerocopy_tables(data: Any) -> tuple[str, str]:
         ])
 
     md = _render_md_table(
-        ["Zero-Copy Workload", "CPython 3.12 (ms)", "blitzpy T3 ZC", "Hand-C (1T)", "blitzpy / Hand-C", "Numba + NumPy", "Cython Typed"],
+        ["Zero-Copy Workload", "CPython 3.12 (ms)", "pyblitz T3 ZC", "Hand-C (1T)", "pyblitz / Hand-C", "Numba + NumPy", "Cython Typed"],
         md_rows,
         ["l", "r", "r", "r", "r", "r", "r"],
     )
     tex = _render_tex_table(
-        caption=r"Zero-copy steady-state speedups over CPython~3.12.13 comparing unmodified \blitzpy{} functions on PEP~3118 \texttt{array('d')}/\texttt{PackedRecords} against single-threaded hand-written C (\texttt{-O3 -ffast-math}), manually rewritten Numba+NumPy, and manually typed Cython memoryviews.",
+        caption=r"Zero-copy steady-state speedups over CPython~3.12.13 comparing unmodified \pyblitz{} functions on PEP~3118 \texttt{array('d')}/\texttt{PackedRecords} against single-threaded hand-written C (\texttt{-O3 -ffast-math}), manually rewritten Numba+NumPy, and manually typed Cython memoryviews.",
         label="tab:zerocopy-baselines",
-        headers=["Zero-Copy Workload", "CPython (ms)", r"\blitzpy{} ZC", "Hand-C (1T)", "vs Hand-C", "Numba+NumPy", "Cython Typed"],
+        headers=["Zero-Copy Workload", "CPython (ms)", r"\pyblitz{} ZC", "Hand-C (1T)", "vs Hand-C", "Numba+NumPy", "Cython Typed"],
         rows=tex_rows,
         col_spec="lrrrrrr",
     )
@@ -564,19 +564,19 @@ def render_zerocopy_tables(data: Any) -> tuple[str, str]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Generate Markdown and LaTeX evaluation tables from blitzpy benchmark JSONs.")
+    parser = argparse.ArgumentParser(description="Generate Markdown and LaTeX evaluation tables from pyblitz benchmark JSONs.")
     parser.add_argument("--benchmarks-dir", type=Path, default=DEFAULT_BENCH_DIR)
     parser.add_argument("--format", choices=["md", "tex", "both"], default="both")
     parser.add_argument("--out-dir", type=Path, default=None, help="Optional directory to write .md/.tex table fragments")
     args = parser.parse_args()
 
     bdir: Path = args.benchmarks_dir
-    blitzpy_data = _load_json(bdir / "results_blitzpy.json")
+    pyblitz_data = _load_json(bdir / "results_pyblitz.json")
     ablation_data = _load_json(bdir / "results_llm_ablation.json")
     baselines_data = _load_json(bdir / "results_baselines.json")
 
     tables = {
-        "table1_blitzpy_tiers": render_blitzpy_tables(blitzpy_data),
+        "table1_pyblitz_tiers": render_pyblitz_tables(pyblitz_data),
         "table2_llm_ablation": render_llm_ablation_tables(ablation_data),
         "table3_baselines": render_baselines_tables(baselines_data),
         "table4_zerocopy": render_zerocopy_tables(baselines_data),

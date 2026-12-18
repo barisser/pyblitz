@@ -30,23 +30,23 @@ _AUTO_IMPL_LOCK = threading.Lock()
 
 
 def _get_auto_runtime() -> ModuleType:
-    """Return the auto-acceleration runtime without triggering `import blitzpy.auto` side effects."""
-    mod = sys.modules.get("blitzpy.auto")
+    """Return the auto-acceleration runtime without triggering `import pyblitz.auto` side effects."""
+    mod = sys.modules.get("pyblitz.auto")
     if mod is not None:
         return mod
-    mod = sys.modules.get("blitzpy._auto_impl")
+    mod = sys.modules.get("pyblitz._auto_impl")
     if mod is not None:
         return mod
     with _AUTO_IMPL_LOCK:
-        mod = sys.modules.get("blitzpy.auto") or sys.modules.get("blitzpy._auto_impl")
+        mod = sys.modules.get("pyblitz.auto") or sys.modules.get("pyblitz._auto_impl")
         if mod is not None:
             return mod
         auto_path = Path(__file__).resolve().parent / "auto.py"
-        spec = importlib.util.spec_from_file_location("blitzpy._auto_impl", str(auto_path))
+        spec = importlib.util.spec_from_file_location("pyblitz._auto_impl", str(auto_path))
         if spec is None or spec.loader is None:
-            raise ImportError(f"Unable to load blitzpy auto runtime from {auto_path}")
+            raise ImportError(f"Unable to load pyblitz auto runtime from {auto_path}")
         mod = importlib.util.module_from_spec(spec)
-        sys.modules["blitzpy._auto_impl"] = mod
+        sys.modules["pyblitz._auto_impl"] = mod
         spec.loader.exec_module(mod)
         return mod
 
@@ -70,7 +70,7 @@ def enable(
 
 def disable() -> None:
     """Disable automatic acceleration and cleanly restore all original functions & hooks."""
-    mod = sys.modules.get("blitzpy.auto") or sys.modules.get("blitzpy._auto_impl")
+    mod = sys.modules.get("pyblitz.auto") or sys.modules.get("pyblitz._auto_impl")
     if mod is not None:
         mod.disable()
 
@@ -103,13 +103,13 @@ def stats() -> dict[str, dict[str, int]]:
 
 def reset_stats() -> None:
     """Reset live runtime telemetry counters for all auto-accelerated functions."""
-    mod = sys.modules.get("blitzpy.auto") or sys.modules.get("blitzpy._auto_impl")
+    mod = sys.modules.get("pyblitz.auto") or sys.modules.get("pyblitz._auto_impl")
     if mod is not None:
         mod.reset_stats()
 
 
 class _AutoEntrypoint:
-    """Callable entrypoint supporting `import blitzpy; blitzpy.auto()` with zero side effects on import."""
+    """Callable entrypoint supporting `import pyblitz; pyblitz.auto()` with zero side effects on import."""
 
     def __call__(
         self,
@@ -131,7 +131,7 @@ class _AutoEntrypoint:
         return getattr(_get_auto_runtime(), name)
 
     def __repr__(self) -> str:
-        return "<blitzpy.auto entrypoint (call blitzpy.auto() to enable)>"
+        return "<pyblitz.auto entrypoint (call pyblitz.auto() to enable)>"
 
 
 auto = _AutoEntrypoint()

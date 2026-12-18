@@ -15,7 +15,7 @@ import tempfile
 import threading
 import unittest
 
-from blitzpy import opt_parallel
+from pyblitz import opt_parallel
 
 from benchmarks.pyperf_suite import (
     dot_product,
@@ -26,9 +26,9 @@ from benchmarks.pyperf_suite import (
     spectral_norm_eval_A,
     sum_squares_range,
 )
-from blitzpy import SpeculativeCompiler
-from blitzpy.static_analyzer import analyze_function
-from blitzpy.workloads import WeirdFloat, WeirdInt
+from pyblitz import SpeculativeCompiler
+from pyblitz.static_analyzer import analyze_function
+from pyblitz.workloads import WeirdFloat, WeirdInt
 
 
 def _sum_grid_scaled(rows, cols, val):
@@ -411,9 +411,9 @@ class TestOptSpinPool(unittest.TestCase):
 
         cf_nb = self.compiler.compile_function(nbody_energy, helper_functions={"inv_dist": inv_dist})
         cf_mb = self.compiler.compile_function(mandelbrot_count)
-        self.assertIn("_blitzpy_shared_spin_pool_v1", cf_nb.c_source or "")
-        self.assertIn("_blitzpy_shared_spin_pool_v1", cf_mb.c_source or "")
-        self.assertTrue(hasattr(sys, "_blitzpy_shared_spin_pool_v1"))
+        self.assertIn("_pyblitz_shared_spin_pool_v1", cf_nb.c_source or "")
+        self.assertIn("_pyblitz_shared_spin_pool_v1", cf_mb.c_source or "")
+        self.assertTrue(hasattr(sys, "_pyblitz_shared_spin_pool_v1"))
 
         # Verify both modules execute cleanly on the shared pool
         self.assertEqual(cf_mb(80, 60, 50), mandelbrot_count(80, 60, 50))
@@ -447,9 +447,9 @@ class TestOptSpinPool(unittest.TestCase):
             "#include <stdlib.h>\n"
             "#include <pthread.h>\n"
             "#include <stdatomic.h>\n"
-            f"#define BLITZPY_MAX_THREADS {opt_parallel.BLITZPY_MAX_THREADS}\n"
+            f"#define PYBLITZ_MAX_THREADS {opt_parallel.PYBLITZ_MAX_THREADS}\n"
             + opt_parallel.emit_spin_pool_runtime()
-            + "\nvoid _blitzpy_ref(void) { (void)_blitzpy_pool_run; }\n"
+            + "\nvoid _pyblitz_ref(void) { (void)_pyblitz_pool_run; }\n"
         )
         cfile = self.cache_dir / "pool_check.c"
         cfile.write_text(src)

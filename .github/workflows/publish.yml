@@ -1,4 +1,4 @@
-name: Publish blitzpy to PyPI
+name: Publish pyblitz to PyPI
 
 on:
   release:
@@ -40,13 +40,13 @@ jobs:
 
       - name: Smoke-test installed wheel outside repository
         run: |
-          python -m venv /tmp/blitzpy-wheel-smoke
-          /tmp/blitzpy-wheel-smoke/bin/pip install dist/blitzpy-*.whl
-          cat <<'EOF' > /tmp/blitzpy_smoke.py
-          import blitzpy
-          assert blitzpy.__version__
+          python -m venv /tmp/pyblitz-wheel-smoke
+          /tmp/pyblitz-wheel-smoke/bin/pip install dist/pyblitz-*.whl
+          cat <<'EOF' > /tmp/pyblitz_smoke.py
+          import pyblitz
+          assert pyblitz.__version__
 
-          @blitzpy.jit
+          @pyblitz.jit
           def dot(a, b):
               total = 0.0
               for i in range(len(a)):
@@ -56,11 +56,11 @@ jobs:
           res = dot([1.0, 2.0, 3.0], [4.0, 5.0, 6.0])
           assert abs(res - 32.0) < 1e-12, res
           assert dot.stats()["tier3_hits"] == 1, dot.stats()
-          print("Wheel smoke test OK:", blitzpy.__version__, res)
+          print("Wheel smoke test OK:", pyblitz.__version__, res)
           EOF
           cd /tmp
-          /tmp/blitzpy-wheel-smoke/bin/blitzpy --version
-          /tmp/blitzpy-wheel-smoke/bin/python /tmp/blitzpy_smoke.py
+          /tmp/pyblitz-wheel-smoke/bin/pyblitz --version
+          /tmp/pyblitz-wheel-smoke/bin/python /tmp/pyblitz_smoke.py
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
@@ -74,7 +74,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: testpypi
-      url: https://test.pypi.org/p/blitzpy
+      url: https://test.pypi.org/p/pyblitz
     permissions:
       id-token: write
     steps:
@@ -95,7 +95,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: pypi
-      url: https://pypi.org/p/blitzpy
+      url: https://pypi.org/p/pyblitz
     permissions:
       id-token: write
     steps:
