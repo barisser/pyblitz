@@ -41,6 +41,7 @@ EMIT_C_HELPERS: str = r"""
 /* ------------------------------------------------------------------------- */
 /* Tier 3 Auto-Vectorizable Portable Pure-C11 SIMD Transcendentals           */
 /* ------------------------------------------------------------------------- */
+#define BLITZPY_HAS_SIMD_MATH 1
 #if defined(__aarch64__) || defined(_M_ARM64)
 #include <arm_neon.h>
 #endif
@@ -1049,9 +1050,59 @@ def try_emit_tier3_exp_sum_loop(
     )
     emitter._emit(f"const double {bias_tmp} = {bias_expr};")
     if emitter.use_unpacked_buffers:
-        emitter._emit(
-            f"{acc} += _blitzpy_fast_exp_sum_f64(_buf_{list_param}, {lo_tmp}, {hi_tmp}, {bias_tmp});"
-        )
+        if not getattr(emitter, "parallel_slice_mode", None):
+            span_tmp = emitter._next_tmp("es_span")
+            ctx_tmp = emitter._next_tmp("es_ctx")
+            req_tmp = emitter._next_tmp("es_req")
+            nt_tmp = emitter._next_tmp("es_nt")
+            acc_tmp = emitter._next_tmp("es_pacc")
+            t_idx = emitter._next_tmp("es_t")
+            emitter._emit(f"const Py_ssize_t {span_tmp} = {hi_tmp} - {lo_tmp};")
+            emitter._emit(
+                f"if ({span_tmp} >= 8192 && {span_tmp} <= (INT64_MAX / BLITZPY_MAX_THREADS)) {{"
+            )
+            emitter.indent += 1
+            emitter._emit(f"_BlitzpyExpSumParCtx {ctx_tmp};")
+            emitter._emit(f"{ctx_tmp}.xs = _buf_{list_param};")
+            emitter._emit(f"{ctx_tmp}.lo = {lo_tmp};")
+            emitter._emit(f"{ctx_tmp}.hi = {hi_tmp};")
+            emitter._emit(f"{ctx_tmp}.bias = {bias_tmp};")
+            emitter._emit(f"{ctx_tmp}.unchecked = 0;")
+            emitter._emit(f"int {req_tmp} = (int)({span_tmp} / 2048);")
+            emitter._emit(f"if ({req_tmp} > BLITZPY_MAX_THREADS) {req_tmp} = BLITZPY_MAX_THREADS;")
+            emitter._emit(
+                f"int {nt_tmp} = _blitzpy_pool_run(_blitzpy_exp_sum_par_trampoline, &{ctx_tmp}, {req_tmp});"
+            )
+            emitter._emit("BLITZPY_STAT_INC(_stat_parallel_hits);")
+            emitter._emit(f"if (__builtin_expect({nt_tmp} > 0, 1)) {{")
+            emitter.indent += 1
+            emitter._emit(f"double {acc_tmp} = 0.0;")
+            emitter._emit(f"for (int {t_idx} = 0; {t_idx} < {nt_tmp}; {t_idx}++) {{")
+            emitter.indent += 1
+            emitter._emit(f"{acc_tmp} += {ctx_tmp}.partials[{t_idx}];")
+            emitter.indent -= 1
+            emitter._emit("}")
+            emitter._emit(f"{acc} += {acc_tmp};")
+            emitter.indent -= 1
+            emitter._emit("} else {")
+            emitter.indent += 1
+            emitter._emit(
+                f"{acc} += _blitzpy_fast_exp_sum_f64(_buf_{list_param}, {lo_tmp}, {hi_tmp}, {bias_tmp});"
+            )
+            emitter.indent -= 1
+            emitter._emit("}")
+            emitter.indent -= 1
+            emitter._emit("} else {")
+            emitter.indent += 1
+            emitter._emit(
+                f"{acc} += _blitzpy_fast_exp_sum_f64(_buf_{list_param}, {lo_tmp}, {hi_tmp}, {bias_tmp});"
+            )
+            emitter.indent -= 1
+            emitter._emit("}")
+        else:
+            emitter._emit(
+                f"{acc} += _blitzpy_fast_exp_sum_f64(_buf_{list_param}, {lo_tmp}, {hi_tmp}, {bias_tmp});"
+            )
     else:
         rc_tmp = emitter._next_tmp("es_rc")
         emitter._emit(f"double {part_tmp} = 0.0;")
@@ -1306,9 +1357,72 @@ def _try_emit_tier3_online_max_exp_fusion(
 
     rc = emitter._next_tmp("lse_rc")
     if emitter.use_unpacked_buffers:
+        ctx_tmp = emitter._next_tmp("lse_ctx")
+        req_tmp = emitter._next_tmp("lse_req")
+        nt_tmp = emitter._next_tmp("lse_nt")
+        t_idx = emitter._next_tmp("lse_t")
+        gm_tmp = emitter._next_tmp("lse_gm")
+        gs_tmp = emitter._next_tmp("lse_gs")
+        dm_tmp = emitter._next_tmp("lse_dm")
+        emitter._emit(f"ExecStatus {rc} = EXEC_OK;")
         emitter._emit(
-            f"ExecStatus {rc} = _blitzpy_fast_online_max_exp_f64(_buf_{list_param}, _len_{list_param}, &{m_var}, &{s_var});"
+            f"if (_len_{list_param} >= 8192 && _len_{list_param} <= (INT64_MAX / BLITZPY_MAX_THREADS)) {{"
         )
+        emitter.indent += 1
+        emitter._emit(f"_BlitzpyOnlineLseParCtx {ctx_tmp};")
+        emitter._emit(f"{ctx_tmp}.xs = _buf_{list_param};")
+        emitter._emit(f"{ctx_tmp}.n = _len_{list_param};")
+        emitter._emit(f"int {req_tmp} = (int)(_len_{list_param} / 2048);")
+        emitter._emit(f"if ({req_tmp} > BLITZPY_MAX_THREADS) {req_tmp} = BLITZPY_MAX_THREADS;")
+        emitter._emit(
+            f"int {nt_tmp} = _blitzpy_pool_run(_blitzpy_online_lse_par_trampoline, &{ctx_tmp}, {req_tmp});"
+        )
+        emitter._emit("BLITZPY_STAT_INC(_stat_parallel_hits);")
+        emitter._emit(f"if (__builtin_expect({nt_tmp} > 0, 1)) {{")
+        emitter.indent += 1
+        emitter._emit(f"for (int {t_idx} = 0; {t_idx} < {nt_tmp}; {t_idx}++) {{")
+        emitter.indent += 1
+        emitter._emit(
+            f"if (__builtin_expect({ctx_tmp}.statuses[{t_idx}] != EXEC_OK, 0)) return {ctx_tmp}.statuses[{t_idx}];"
+        )
+        emitter.indent -= 1
+        emitter._emit("}")
+        emitter._emit(f"double {gm_tmp} = {ctx_tmp}.maxs[0];")
+        emitter._emit(f"for (int {t_idx} = 1; {t_idx} < {nt_tmp}; {t_idx}++) {{")
+        emitter.indent += 1
+        emitter._emit(
+            f"if ({ctx_tmp}.maxs[{t_idx}] > {gm_tmp} || {ctx_tmp}.maxs[{t_idx}] != {ctx_tmp}.maxs[{t_idx}]) {gm_tmp} = {ctx_tmp}.maxs[{t_idx}];"
+        )
+        emitter.indent -= 1
+        emitter._emit("}")
+        emitter._emit(f"if (__builtin_expect(!isfinite({gm_tmp}), 0)) return DEOPT_NUMERIC;")
+        emitter._emit(f"double {gs_tmp} = 0.0;")
+        emitter._emit(f"for (int {t_idx} = 0; {t_idx} < {nt_tmp}; {t_idx}++) {{")
+        emitter.indent += 1
+        emitter._emit(f"double {dm_tmp} = {ctx_tmp}.maxs[{t_idx}] - {gm_tmp};")
+        emitter._emit(
+            f"{gs_tmp} += ({dm_tmp} == 0.0) ? {ctx_tmp}.sums[{t_idx}] : ({ctx_tmp}.sums[{t_idx}] * exp({dm_tmp}));"
+        )
+        emitter.indent -= 1
+        emitter._emit("}")
+        emitter._emit(f"{m_var} = {gm_tmp};")
+        emitter._emit(f"{s_var} = {gs_tmp};")
+        emitter.indent -= 1
+        emitter._emit("} else {")
+        emitter.indent += 1
+        emitter._emit(
+            f"{rc} = _blitzpy_fast_online_max_exp_f64(_buf_{list_param}, _len_{list_param}, &{m_var}, &{s_var});"
+        )
+        emitter.indent -= 1
+        emitter._emit("}")
+        emitter.indent -= 1
+        emitter._emit("} else {")
+        emitter.indent += 1
+        emitter._emit(
+            f"{rc} = _blitzpy_fast_online_max_exp_f64(_buf_{list_param}, _len_{list_param}, &{m_var}, &{s_var});"
+        )
+        emitter.indent -= 1
+        emitter._emit("}")
     else:
         emitter._emit(
             f"ExecStatus {rc} = _blitzpy_fast_online_max_exp_pylist_f64({list_param}, _len_{list_param}, &{m_var}, &{s_var});"

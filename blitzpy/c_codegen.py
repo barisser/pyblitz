@@ -2691,7 +2691,7 @@ def _emit_tier3_wrapper_and_kernel(
     if spec.custom_c_body:
         indented = "\n".join("    " + ln for ln in spec.custom_c_body.strip().splitlines())
         kernel_code = f"{kernel_sig} {{\n{fp_pragma}{indented}\n    return EXEC_OK;\n}}\n"
-    elif can_parallel and use_unpacked:
+    elif can_parallel and (use_unpacked or not has_containers):
         kernel_code = _emit_parallel_simd_kernel(
             fn_node, spec, helper_names, loop_depth, "_tier3_kernel"
         )
@@ -2885,7 +2885,9 @@ def _emit_tier3_wrapper_and_kernel(
         kernel_name="_tier3_kernel",
         call_args=call_args,
         return_type=spec.return_type,
-        release_gil=use_unpacked,
+        release_gil=use_unpacked or (
+            can_parallel and all(t in ("i64", "f64") for t in spec.param_types.values())
+        ),
         check_finite=True,
         is_zerocopy=False,
     )

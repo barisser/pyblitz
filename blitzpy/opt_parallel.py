@@ -24,12 +24,43 @@ from __future__ import annotations
 import ast
 from typing import Any, Callable
 
+from . import opt_simd_math
 from .models import TierSpec
 
 BLITZPY_MAX_THREADS = 12
 FLOAT_NESTED_THRESHOLD = 128
-FLOAT_FLAT_THRESHOLD = 131072
+FLOAT_FLAT_THRESHOLD = 65536
+FLOAT_TRANSCENDENTAL_THRESHOLD = 2048
 INT_NESTED_THRESHOLD = 16
+
+_TRANSCENDENTAL_CALLS = frozenset({
+    "sin", "math.sin",
+    "cos", "math.cos",
+    "tan", "math.tan",
+    "exp", "math.exp",
+    "log", "math.log",
+    "log2", "math.log2",
+    "log10", "math.log10",
+    "sqrt", "math.sqrt",
+    "pow", "math.pow",
+    "atan", "math.atan",
+    "atan2", "math.atan2",
+    "asin", "math.asin",
+    "acos", "math.acos",
+    "sinh", "math.sinh",
+    "cosh", "math.cosh",
+    "tanh", "math.tanh",
+})
+
+
+def _has_transcendental_call(fn_node: ast.FunctionDef) -> bool:
+    """Return True if the function body contains any transcendental/pow math op."""
+    for node in ast.walk(fn_node):
+        if isinstance(node, ast.Call) and _call_name(node) in _TRANSCENDENTAL_CALLS:
+            return True
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow):
+            return True
+    return False
 
 
 def emit_spin_pool_runtime() -> str:
@@ -233,6 +264,54 @@ static int _blitzpy_pool_run(_blitzpy_work_fn fn, void *ctx, int nt) {{
     pthread_mutex_unlock(&_par_dispatch_mu);
     return eff_nt;
 }}
+
+#ifdef BLITZPY_HAS_SIMD_MATH
+typedef struct {{
+    const double *xs;
+    Py_ssize_t lo;
+    Py_ssize_t hi;
+    double bias;
+    int unchecked;
+    double partials[BLITZPY_MAX_THREADS];
+}} _BlitzpyExpSumParCtx;
+
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((unused))
+#endif
+static void _blitzpy_exp_sum_par_trampoline(void *vctx, int tid, int nt) {{
+    _BlitzpyExpSumParCtx *c = (_BlitzpyExpSumParCtx *)vctx;
+    Py_ssize_t n = c->hi - c->lo;
+    Py_ssize_t cs = c->lo + (n * (Py_ssize_t)tid) / (Py_ssize_t)nt;
+    Py_ssize_t ce = c->lo + (n * (Py_ssize_t)(tid + 1)) / (Py_ssize_t)nt;
+    if (c->unchecked) {{
+        c->partials[tid] = _blitzpy_fast_exp_sum_unchecked_f64(c->xs + cs, ce - cs, c->bias);
+    }} else {{
+        c->partials[tid] = _blitzpy_fast_exp_sum_f64(c->xs, cs, ce, c->bias);
+    }}
+}}
+
+typedef struct {{
+    const double *xs;
+    Py_ssize_t n;
+    double maxs[BLITZPY_MAX_THREADS];
+    double sums[BLITZPY_MAX_THREADS];
+    ExecStatus statuses[BLITZPY_MAX_THREADS];
+}} _BlitzpyOnlineLseParCtx;
+
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((unused))
+#endif
+static void _blitzpy_online_lse_par_trampoline(void *vctx, int tid, int nt) {{
+    _BlitzpyOnlineLseParCtx *c = (_BlitzpyOnlineLseParCtx *)vctx;
+    Py_ssize_t cs = (c->n * (Py_ssize_t)tid) / (Py_ssize_t)nt;
+    Py_ssize_t ce = (c->n * (Py_ssize_t)(tid + 1)) / (Py_ssize_t)nt;
+    double m = 0.0, s = 0.0;
+    ExecStatus st = _blitzpy_fast_online_max_exp_f64(c->xs + cs, ce - cs, &m, &s);
+    c->maxs[tid] = m;
+    c->sums[tid] = s;
+    c->statuses[tid] = st;
+}}
+#endif
 """
 
 
@@ -371,6 +450,7 @@ def emit_parallel_float_simd_kernel(
 
     param_decls: list[tuple[str, str]] = []
     len_var_for_threshold: str | None = None
+    num_bufs = 0
     for p in params:
         pt = spec.param_types[p]
         dict_keys = parse_dict_keys(pt)
@@ -378,28 +458,44 @@ def emit_parallel_float_simd_kernel(
             param_decls.append((f"Py_ssize_t _len_{p}", f"_len_{p}"))
             if len_var_for_threshold is None:
                 len_var_for_threshold = f"_len_{p}"
+            num_bufs += len(dict_keys)
             for k in dict_keys:
                 param_decls.append((f"const double *restrict _soa_{p}_{k}", f"_soa_{p}_{k}"))
         elif pt == "list[f64]":
             param_decls.append((f"Py_ssize_t _len_{p}", f"_len_{p}"))
             if len_var_for_threshold is None:
                 len_var_for_threshold = f"_len_{p}"
+            num_bufs += 1
             param_decls.append((f"const double *restrict _buf_{p}", f"_buf_{p}"))
         elif pt == "list[i64]":
             param_decls.append((f"Py_ssize_t _len_{p}", f"_len_{p}"))
             if len_var_for_threshold is None:
                 len_var_for_threshold = f"_len_{p}"
+            num_bufs += 1
             param_decls.append((f"const int64_t *restrict _buf_{p}", f"_buf_{p}"))
         elif pt in ("bytes", "ascii_str"):
             param_decls.append((f"Py_ssize_t _len_{p}", f"_len_{p}"))
             if len_var_for_threshold is None:
                 len_var_for_threshold = f"_len_{p}"
+            num_bufs += 1
             param_decls.append((f"const uint8_t *restrict _buf_{p}", f"_buf_{p}"))
         else:
             param_decls.append((f"{c_scalar_type(pt)} {p}", p))
 
-    threshold = FLOAT_NESTED_THRESHOLD if loop_depth >= 2 else FLOAT_FLAT_THRESHOLD
-    max_chunks = 64 if loop_depth >= 2 else 24
+    has_transcendental = _has_transcendental_call(fn_node)
+    use_static_chunks = (loop_depth < 2)
+    if loop_depth >= 2:
+        threshold = FLOAT_NESTED_THRESHOLD
+        max_chunks = 64
+        max_div = 64
+    elif has_transcendental:
+        threshold = FLOAT_TRANSCENDENTAL_THRESHOLD
+        max_chunks = BLITZPY_MAX_THREADS
+        max_div = BLITZPY_MAX_THREADS
+    else:
+        threshold = max(16384, FLOAT_FLAT_THRESHOLD // max(1, num_bufs))
+        max_chunks = BLITZPY_MAX_THREADS
+        max_div = BLITZPY_MAX_THREADS
 
     all_seq_params = [
         p
@@ -421,8 +517,7 @@ def emit_parallel_float_simd_kernel(
         hoisted_len_ge=hoisted_ge,
         len_aliases=len_aliases,
     )
-    for stmt in fn_node.body:
-        slice_emitter.emit_stmt(stmt)
+    opt_simd_math.emit_tier3_body(slice_emitter, fn_node.body)
 
     seq_emitter = emitter_cls(
         tier=3,
@@ -436,8 +531,7 @@ def emit_parallel_float_simd_kernel(
         hoisted_len_ge=hoisted_ge,
         len_aliases=len_aliases,
     )
-    for stmt in fn_node.body:
-        seq_emitter.emit_stmt(stmt)
+    opt_simd_math.emit_tier3_body(seq_emitter, fn_node.body)
 
     slice_params = ", ".join(
         [d for d, _ in param_decls] + ["int _par_tid", "int _par_nt", "double *_out_val"]
@@ -451,8 +545,14 @@ def emit_parallel_float_simd_kernel(
     if bounds_c is not None:
         start_c, stop_c = bounds_c
         trip_setup = (
-            f"    const __int128 _par_trips = (__int128)({stop_c}) - (__int128)({start_c});\n"
-            f"    if (_par_trips < {threshold} || _par_trips > (INT64_MAX / {max_chunks})) {{\n"
+            f"    const __int128 _par_st128 = (__int128)({start_c});\n"
+            f"    const __int128 _par_sp128 = (__int128)({stop_c});\n"
+            f"    if (_par_st128 < (__int128)INT64_MIN || _par_st128 > (__int128)INT64_MAX ||\n"
+            f"        _par_sp128 < (__int128)INT64_MIN || _par_sp128 > (__int128)INT64_MAX) {{\n"
+            f"        return {kernel_name}_seq({seq_call_args});\n"
+            f"    }}\n"
+            f"    const __int128 _par_trips = _par_sp128 - _par_st128;\n"
+            f"    if (_par_trips < {threshold} || _par_trips > (INT64_MAX / {max_div})) {{\n"
             f"        return {kernel_name}_seq({seq_call_args});\n"
             f"    }}"
         )
@@ -460,7 +560,7 @@ def emit_parallel_float_simd_kernel(
     elif len_var_for_threshold is not None:
         trip_setup = (
             f"    const __int128 _par_trips = (__int128)({len_var_for_threshold});\n"
-            f"    if (_par_trips < {threshold} || _par_trips > (INT64_MAX / {max_chunks})) {{\n"
+            f"    if (_par_trips < {threshold} || _par_trips > (INT64_MAX / {max_div})) {{\n"
             f"        return {kernel_name}_seq({seq_call_args});\n"
             f"    }}"
         )
@@ -469,20 +569,33 @@ def emit_parallel_float_simd_kernel(
         trip_setup = ""
         can_dispatch = False
 
-    code = f"""
-static ExecStatus {kernel_name}_seq({', '.join([d for d, _ in param_decls] + ['double *_out_val'])}) {{
-    #pragma clang fp reassociate(on) contract(fast)
-{chr(10).join(seq_emitter.render_lines())}
-    return EXEC_OK;
-}}
+    if use_static_chunks:
+        par_ctx_and_trampoline = f"""typedef struct {{
+{struct_fields}
+    double partials[BLITZPY_MAX_THREADS];
+    ExecStatus statuses[BLITZPY_MAX_THREADS];
+}} _{kernel_name}_ParCtx;
 
-static ExecStatus {kernel_name}_slice({slice_params}) {{
-    #pragma clang fp reassociate(on) contract(fast)
-{chr(10).join(slice_emitter.render_lines())}
-    return EXEC_OK;
-}}
-
-typedef struct {{
+static void _{kernel_name}_trampoline(void *vctx, int tid, int nt) {{
+    _{kernel_name}_ParCtx *c = (_{kernel_name}_ParCtx *)vctx;
+    double _p = 0.0;
+    c->statuses[tid] = {kernel_name}_slice({tramp_args}, tid, nt, &_p);
+    c->partials[tid] = _p;
+}}"""
+        if has_transcendental:
+            req_nt_code = (
+                "    int _req_nt = (_par_trips < BLITZPY_MAX_THREADS) ? (int)_par_trips : BLITZPY_MAX_THREADS;"
+            )
+        else:
+            min_chunk = max(4096, 16384 // max(1, num_bufs))
+            req_nt_code = (
+                f"    int _req_nt = (int)(_par_trips / {min_chunk});\n"
+                f"    if (_req_nt < 1) _req_nt = 1;\n"
+                f"    if (_req_nt > BLITZPY_MAX_THREADS) _req_nt = BLITZPY_MAX_THREADS;"
+            )
+        ctx_queue_init = ""
+    else:
+        par_ctx_and_trampoline = f"""typedef struct {{
 {struct_fields}
     int _n_chunks;
     _Alignas(64) _Atomic int _next_chunk;
@@ -512,7 +625,30 @@ static void _{kernel_name}_trampoline(void *vctx, int tid, int nt) {{
     }}
     c->partials[tid] = _acc;
     c->statuses[tid] = _st;
+}}"""
+        req_nt_code = (
+            "    int _req_nt = (_par_trips < BLITZPY_MAX_THREADS) ? (int)_par_trips : BLITZPY_MAX_THREADS;"
+        )
+        ctx_queue_init = (
+            f"    ctx._n_chunks = (_par_trips < {max_chunks}) ? (int)_par_trips : {max_chunks};\n"
+            f"    atomic_store_explicit(&ctx._next_chunk, 0, memory_order_relaxed);\n"
+            f"    atomic_store_explicit(&ctx._abort, 0, memory_order_relaxed);\n"
+        )
+
+    code = f"""
+static ExecStatus {kernel_name}_seq({', '.join([d for d, _ in param_decls] + ['double *_out_val'])}) {{
+    #pragma clang fp reassociate(on) contract(fast)
+{chr(10).join(seq_emitter.render_lines())}
+    return EXEC_OK;
 }}
+
+static ExecStatus {kernel_name}_slice({slice_params}) {{
+    #pragma clang fp reassociate(on) contract(fast)
+{chr(10).join(slice_emitter.render_lines())}
+    return EXEC_OK;
+}}
+
+{par_ctx_and_trampoline}
 
 {k_sig} {{
 """
@@ -520,10 +656,7 @@ static void _{kernel_name}_trampoline(void *vctx, int tid, int nt) {{
         code += f"""{trip_setup}
     _{kernel_name}_ParCtx ctx;
 {ctx_init}
-    ctx._n_chunks = (_par_trips < {max_chunks}) ? (int)_par_trips : {max_chunks};
-    atomic_store_explicit(&ctx._next_chunk, 0, memory_order_relaxed);
-    atomic_store_explicit(&ctx._abort, 0, memory_order_relaxed);
-    int _req_nt = (_par_trips < BLITZPY_MAX_THREADS) ? (int)_par_trips : BLITZPY_MAX_THREADS;
+{ctx_queue_init}{req_nt_code}
     int nt = _blitzpy_pool_run(_{kernel_name}_trampoline, &ctx, _req_nt);
     BLITZPY_STAT_INC(_stat_parallel_hits);
     if (__builtin_expect(nt == 0, 0)) {{
