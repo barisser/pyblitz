@@ -31,6 +31,25 @@ _KEY_LOCKS: dict[str, threading.Lock] = {}
 _LOAD_LOCK = threading.Lock()
 
 
+def get_platform_arch_flags(
+    system: str | None = None,
+    machine: str | None = None,
+) -> list[str]:
+    """Return platform- and architecture-appropriate clang linker/target flags."""
+    sys_name = platform.system() if system is None else system
+    mach = (platform.machine() if machine is None else machine).lower()
+    if sys_name == "Darwin":
+        flags = ["-undefined", "dynamic_lookup"]
+        if mach in ("arm64", "aarch64"):
+            flags.append("-mcpu=native")
+        elif mach in ("x86_64", "amd64"):
+            flags.append("-march=native")
+        return flags
+    if sys_name == "Linux" and mach in ("aarch64", "arm64"):
+        return ["-mcpu=native"]
+    return ["-march=native"]
+
+
 def resolve_cache_dir(cache_dir: str | Path | None = None) -> Path:
     """Resolve a writable cache directory without ever writing into site-packages."""
     if cache_dir is not None:
@@ -199,12 +218,7 @@ def build_native_extension(
                     str(so_tmp),
                     "-lm",
                 ]
-                if platform.system() == "Darwin":
-                    cmd.extend(["-undefined", "dynamic_lookup"])
-                    if platform.machine() == "arm64":
-                        cmd.append("-mcpu=native")
-                else:
-                    cmd.append("-march=native")
+                cmd.extend(get_platform_arch_flags())
 
                 t0 = time.perf_counter()
                 proc = subprocess.run(cmd, capture_output=True, text=True)

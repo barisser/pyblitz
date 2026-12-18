@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import importlib.util
-import platform
 import subprocess
 import sysconfig
 from pathlib import Path
 from typing import Any
+
+from .native_builder import get_platform_arch_flags
 
 HANDWRITTEN_C_SRC = r"""
 #define PY_SSIZE_T_CLEAN
@@ -152,12 +153,7 @@ def load_handwritten_c_ref(cache_dir: Path, rebuild: bool = False) -> Any:
             str(so_path),
             "-lm",
         ]
-        if platform.system() == "Darwin":
-            cmd.extend(["-undefined", "dynamic_lookup"])
-            if platform.machine() == "arm64":
-                cmd.append("-mcpu=native")
-        else:
-            cmd.append("-march=native")
+        cmd.extend(get_platform_arch_flags())
         proc = subprocess.run(cmd, capture_output=True, text=True)
         if proc.returncode != 0:
             raise RuntimeError(f"Failed to compile hand-written C ref:\n{proc.stderr}")

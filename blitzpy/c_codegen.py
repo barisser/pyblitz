@@ -1847,15 +1847,41 @@ class _NativeExprEmitter:
 class _Tier1ConservativeEmitter:
     """Emits Tier 1 conservative C-API code (PyObject* arithmetic, preserves bigints/subclasses)."""
 
-    def __init__(self, fn_node: ast.FunctionDef, helper_py_names: list[str]) -> None:
+    _MUTATING_METHODS = frozenset({
+        "append",
+        "extend",
+        "insert",
+        "pop",
+        "remove",
+        "clear",
+        "sort",
+        "reverse",
+        "update",
+        "setdefault",
+        "popitem",
+        "add",
+        "discard",
+    })
+
+    def __init__(
+        self,
+        fn_node: ast.FunctionDef,
+        helper_py_names: list[str],
+        track_mutations: bool = False,
+    ) -> None:
         self.fn_node = fn_node
         self.params = [a.arg for a in fn_node.args.args]
         self.helper_py_names = set(helper_py_names)
+        self.track_mutations = track_mutations
         self.locals_set: set[str] = set()
         self.tmp_counter = 0
         self.lines: list[str] = []
         self.indent = 1
         self._collect_locals(fn_node)
+
+    def _mark_mutated(self) -> None:
+        if self.track_mutations:
+            self._emit("_did_mutate = 1;")
 
     def _collect_target_names(self, target: ast.AST) -> None:
         if isinstance(target, ast.Name):
@@ -1909,7 +1935,9 @@ class _Tier1ConservativeEmitter:
             return out
 
         if isinstance(node, ast.Name):
-            self._emit(f"if (!v_{node.id}) goto fail;")
+            self._emit(
+                f'if (!v_{node.id}) {{ PyErr_SetString(PyExc_UnboundLocalError, "cannot access local variable"); goto fail; }}'
+            )
             self._emit(f"PyObject *{out} = Py_NewRef(v_{node.id});")
             return out
 
@@ -1966,21 +1994,24 @@ class _Tier1ConservativeEmitter:
                 a = self.emit_expr_newref(node.args[0])
                 dv = self._next_tmp("d")
                 self._emit(f"double {dv} = PyFloat_AsDouble({a}); Py_DECREF({a});")
-                self._emit(f"if (PyErr_Occurred() || {dv} < 0.0) goto fail;")
+                self._emit("if (PyErr_Occurred()) goto fail;")
+                self._emit(f'if ({dv} < 0.0) {{ PyErr_SetString(PyExc_ValueError, "math domain error"); goto fail; }}')
                 self._emit(f"PyObject *{out} = PyFloat_FromDouble(sqrt({dv})); if (!{out}) goto fail;")
                 return out
             if cname in ("sin", "math.sin") and len(node.args) == 1:
                 a = self.emit_expr_newref(node.args[0])
                 dv = self._next_tmp("d")
                 self._emit(f"double {dv} = PyFloat_AsDouble({a}); Py_DECREF({a});")
-                self._emit(f"if (PyErr_Occurred() || isinf({dv})) goto fail;")
+                self._emit("if (PyErr_Occurred()) goto fail;")
+                self._emit(f'if (isinf({dv})) {{ PyErr_SetString(PyExc_ValueError, "math domain error"); goto fail; }}')
                 self._emit(f"PyObject *{out} = PyFloat_FromDouble(sin({dv})); if (!{out}) goto fail;")
                 return out
             if cname in ("cos", "math.cos") and len(node.args) == 1:
                 a = self.emit_expr_newref(node.args[0])
                 dv = self._next_tmp("d")
                 self._emit(f"double {dv} = PyFloat_AsDouble({a}); Py_DECREF({a});")
-                self._emit(f"if (PyErr_Occurred() || isinf({dv})) goto fail;")
+                self._emit("if (PyErr_Occurred()) goto fail;")
+                self._emit(f'if (isinf({dv})) {{ PyErr_SetString(PyExc_ValueError, "math domain error"); goto fail; }}')
                 self._emit(f"PyObject *{out} = PyFloat_FromDouble(cos({dv})); if (!{out}) goto fail;")
                 return out
             if cname in ("exp", "math.exp") and len(node.args) == 1:
@@ -1990,21 +2021,24 @@ class _Tier1ConservativeEmitter:
                 self._emit(f"double {dv} = PyFloat_AsDouble({a}); Py_DECREF({a});")
                 self._emit("if (PyErr_Occurred()) goto fail;")
                 self._emit(f"double {rv} = exp({dv});")
-                self._emit(f"if (isinf({rv}) && !isinf({dv})) goto fail;")
+                self._emit(f'if (isinf({rv}) && !isinf({dv})) {{ PyErr_SetString(PyExc_OverflowError, "math range error"); goto fail; }}')
                 self._emit(f"PyObject *{out} = PyFloat_FromDouble({rv}); if (!{out}) goto fail;")
                 return out
             if cname in ("log", "math.log") and len(node.args) in (1, 2):
                 a = self.emit_expr_newref(node.args[0])
                 dv = self._next_tmp("d")
                 self._emit(f"double {dv} = PyFloat_AsDouble({a}); Py_DECREF({a});")
-                self._emit(f"if (PyErr_Occurred() || {dv} <= 0.0) goto fail;")
+                self._emit("if (PyErr_Occurred()) goto fail;")
+                self._emit(f'if ({dv} <= 0.0) {{ PyErr_SetString(PyExc_ValueError, "math domain error"); goto fail; }}')
                 if len(node.args) == 1:
                     self._emit(f"PyObject *{out} = PyFloat_FromDouble(log({dv})); if (!{out}) goto fail;")
                 else:
                     b = self.emit_expr_newref(node.args[1])
                     bv = self._next_tmp("db")
                     self._emit(f"double {bv} = PyFloat_AsDouble({b}); Py_DECREF({b});")
-                    self._emit(f"if (PyErr_Occurred() || {bv} <= 0.0 || {bv} == 1.0) goto fail;")
+                    self._emit("if (PyErr_Occurred()) goto fail;")
+                    self._emit(f'if ({bv} <= 0.0) {{ PyErr_SetString(PyExc_ValueError, "math domain error"); goto fail; }}')
+                    self._emit(f'if ({bv} == 1.0) {{ PyErr_SetString(PyExc_ZeroDivisionError, "float division by zero"); goto fail; }}')
                     self._emit(f"PyObject *{out} = PyFloat_FromDouble(log({dv}) / log({bv})); if (!{out}) goto fail;")
                 return out
             if cname in ("fabs", "math.fabs") and len(node.args) == 1:
@@ -2047,7 +2081,9 @@ class _Tier1ConservativeEmitter:
                 return out
             if cname == "ord" and len(node.args) == 1:
                 a = self.emit_expr_newref(node.args[0])
-                self._emit(f"if (!PyUnicode_Check({a}) || PyUnicode_GET_LENGTH({a}) != 1) {{ Py_DECREF({a}); goto fail; }}")
+                self._emit(
+                    f'if (!PyUnicode_Check({a}) || PyUnicode_GET_LENGTH({a}) != 1) {{ Py_DECREF({a}); PyErr_SetString(PyExc_TypeError, "ord() expected a character"); goto fail; }}'
+                )
                 self._emit(f"PyObject *{out} = PyLong_FromUnsignedLong((unsigned long)PyUnicode_READ_CHAR({a}, 0)); Py_DECREF({a});")
                 self._emit(f"if (!{out}) goto fail;")
                 return out
@@ -2061,6 +2097,7 @@ class _Tier1ConservativeEmitter:
                 for av in arg_vars:
                     self._emit(f"Py_DECREF({av});")
                 self._emit(f"if (!{out}) goto fail;")
+                self._mark_mutated()
                 return out
 
         raise ValueError(f"Tier 1 unsupported expr: {ast.dump(node)}")
@@ -2138,12 +2175,53 @@ class _Tier1ConservativeEmitter:
             and stmt.value.func.attr == "append"
             and isinstance(stmt.value.func.value, ast.Name)
             and len(stmt.value.args) == 1
+            and not stmt.value.keywords
         ):
             lv = stmt.value.func.value.id
             val_obj = self.emit_expr_newref(stmt.value.args[0])
             rc = self._next_tmp("aprc")
-            self._emit(f"int {rc} = PyList_Append(v_{lv}, {val_obj}); Py_DECREF({val_obj});")
+            res_v = self._next_tmp("apres")
+            self._emit(
+                f'if (!v_{lv}) {{ Py_DECREF({val_obj}); PyErr_SetString(PyExc_UnboundLocalError, "cannot access local variable"); goto fail; }}'
+            )
+            self._emit(f"int {rc};")
+            self._emit(
+                f'if (PyList_Check(v_{lv})) {{ {rc} = PyList_Append(v_{lv}, {val_obj}); }} else {{ PyObject *{res_v} = PyObject_CallMethod(v_{lv}, "append", "O", {val_obj}); {rc} = ({res_v} != NULL) ? 0 : -1; Py_XDECREF({res_v}); }}'
+            )
+            self._emit(f"Py_DECREF({val_obj});")
             self._emit(f"if ({rc} < 0) goto fail;")
+            self._mark_mutated()
+            return
+
+        if (
+            isinstance(stmt, ast.Expr)
+            and isinstance(stmt.value, ast.Call)
+            and isinstance(stmt.value.func, ast.Attribute)
+            and stmt.value.func.attr in self._MUTATING_METHODS
+            and not stmt.value.keywords
+        ):
+            obj_ref = self.emit_expr_newref(stmt.value.func.value)
+            mname = stmt.value.func.attr
+            arg_vars = [self.emit_expr_newref(a) for a in stmt.value.args]
+            fn_v = self._next_tmp("meth")
+            res_v = self._next_tmp("mres")
+            self._emit(f"PyObject *{fn_v} = PyObject_GetAttrString({obj_ref}, {json.dumps(mname)}); Py_DECREF({obj_ref});")
+            if arg_vars:
+                arr = self._next_tmp("margs")
+                decref_args = " ".join(f"Py_DECREF({av});" for av in arg_vars)
+                self._emit(f"if (!{fn_v}) {{ {decref_args} goto fail; }}")
+                self._emit(f"PyObject *{arr}[{len(arg_vars)}] = {{{', '.join(arg_vars)}}};")
+                self._emit(f"PyObject *{res_v} = PyObject_Vectorcall({fn_v}, {arr}, {len(arg_vars)}, NULL);")
+                self._emit(f"Py_DECREF({fn_v});")
+                for av in arg_vars:
+                    self._emit(f"Py_DECREF({av});")
+            else:
+                self._emit(f"if (!{fn_v}) goto fail;")
+                self._emit(f"PyObject *{res_v} = PyObject_Vectorcall({fn_v}, NULL, 0, NULL);")
+                self._emit(f"Py_DECREF({fn_v});")
+            self._emit(f"if (!{res_v}) goto fail;")
+            self._emit(f"Py_DECREF({res_v});")
+            self._mark_mutated()
             return
 
         if isinstance(stmt, ast.Assign):
@@ -2158,14 +2236,16 @@ class _Tier1ConservativeEmitter:
                     fast = self._next_tmp("seq")
                     self._emit(f'PyObject *{fast} = PySequence_Fast({seq}, "cannot unpack"); Py_DECREF({seq});')
                     self._emit(f"if (!{fast}) goto fail;")
-                    self._emit(f"if (PySequence_Fast_GET_SIZE({fast}) != {len(target.elts)}) {{ Py_DECREF({fast}); goto fail; }}")
+                    self._emit(
+                        f'if (PySequence_Fast_GET_SIZE({fast}) != {len(target.elts)}) {{ Py_DECREF({fast}); PyErr_SetString(PyExc_ValueError, "wrong number of values to unpack"); goto fail; }}'
+                    )
                     vals = []
                     for i_elt in range(len(target.elts)):
                         tv = self._next_tmp("unp")
                         self._emit(f"PyObject *{tv} = Py_NewRef(PySequence_Fast_GET_ITEM({fast}, {i_elt}));")
                         vals.append(tv)
                     self._emit(f"Py_DECREF({fast});")
-                for t_elt, val in zip(target.elts, vals):
+                for idx_t, (t_elt, val) in enumerate(zip(target.elts, vals)):
                     if isinstance(t_elt, ast.Name):
                         self._emit(f"Py_XDECREF(v_{t_elt.id}); v_{t_elt.id} = {val};")
                     elif isinstance(t_elt, ast.Subscript):
@@ -2174,7 +2254,12 @@ class _Tier1ConservativeEmitter:
                         rc = self._next_tmp("setrc")
                         self._emit(f"int {rc} = PyObject_SetItem({container}, {key}, {val});")
                         self._emit(f"Py_DECREF({container}); Py_DECREF({key}); Py_DECREF({val});")
-                        self._emit(f"if ({rc} < 0) goto fail;")
+                        rem_decrefs = " ".join(f"Py_DECREF({rv});" for rv in vals[idx_t + 1 :])
+                        if rem_decrefs:
+                            self._emit(f"if ({rc} < 0) {{ {rem_decrefs} goto fail; }}")
+                        else:
+                            self._emit(f"if ({rc} < 0) goto fail;")
+                        self._mark_mutated()
                     else:
                         raise ValueError("Tier 1 tuple unpacking only supports Name or Subscript targets")
                 return
@@ -2186,9 +2271,19 @@ class _Tier1ConservativeEmitter:
                 self._emit(f"int {rc} = PyObject_SetItem({container}, {key}, {val});")
                 self._emit(f"Py_DECREF({container}); Py_DECREF({key}); Py_DECREF({val});")
                 self._emit(f"if ({rc} < 0) goto fail;")
+                self._mark_mutated()
+                return
+            if isinstance(target, ast.Attribute):
+                obj_ref = self.emit_expr_newref(target.value)
+                val = self.emit_expr_newref(stmt.value)
+                rc = self._next_tmp("satrc")
+                self._emit(f"int {rc} = PyObject_SetAttrString({obj_ref}, {json.dumps(target.attr)}, {val});")
+                self._emit(f"Py_DECREF({obj_ref}); Py_DECREF({val});")
+                self._emit(f"if ({rc} < 0) goto fail;")
+                self._mark_mutated()
                 return
             if not isinstance(target, ast.Name):
-                raise ValueError("Tier 1 only supports Name, Tuple, or Subscript Assign")
+                raise ValueError("Tier 1 only supports Name, Tuple, Subscript, or Attribute Assign")
             name = target.id
             val = self.emit_expr_newref(stmt.value)
             self._emit(f"Py_XDECREF(v_{name}); v_{name} = {val};")
@@ -2268,7 +2363,10 @@ class _Tier1ConservativeEmitter:
                     step_obj = self.emit_expr_newref(rargs[2])
                     step_v = self._next_tmp("stp")
                     self._emit(f"int _ov_{step_v} = 0; long long {step_v} = PyLong_AsLongLongAndOverflow({step_obj}, &_ov_{step_v}); Py_DECREF({step_obj});")
-                    self._emit(f"if (PyErr_Occurred() || _ov_{step_v} || {step_v} == 0) {{ Py_DECREF({stop_obj}); goto fail; }}")
+                    self._emit(f"if (PyErr_Occurred() || _ov_{step_v}) {{ Py_DECREF({stop_obj}); goto fail; }}")
+                    self._emit(
+                        f'if ({step_v} == 0) {{ Py_DECREF({stop_obj}); PyErr_SetString(PyExc_ValueError, "range() arg 3 must not be zero"); goto fail; }}'
+                    )
                     step_s = step_v
                 else:
                     raise ValueError("Tier 1 range() supports 1, 2, or 3 args")
@@ -3644,7 +3742,7 @@ def _emit_tier1_conservative(
     helper_py_names: list[str],
 ) -> str:
     params = [a.arg for a in fn_node.args.args]
-    emitter = _Tier1ConservativeEmitter(fn_node, helper_py_names)
+    emitter = _Tier1ConservativeEmitter(fn_node, helper_py_names, track_mutations=True)
     for stmt in fn_node.body:
         emitter.emit_stmt(stmt)
 
@@ -3656,6 +3754,8 @@ def _emit_tier1_conservative(
     for lvar in sorted(emitter.locals_set):
         w.append(f"    PyObject *v_{lvar} = NULL;")
     w.append("    PyObject *ret_obj = NULL;")
+    w.append("    int _did_mutate = 0;")
+    w.append("    (void)_did_mutate;")
     w.extend(emitter.lines)
     w.append("    ret_obj = Py_NewRef(Py_None);")
     w.append("cleanup:")
@@ -3665,14 +3765,16 @@ def _emit_tier1_conservative(
         w.append(f"    Py_XDECREF(v_{lvar});")
     w.append("    *out_obj = ret_obj;")
     w.append("    return EXEC_OK;")
-    w.append("fail:")
-    w.append("    PyErr_Clear();")
+    w.append("fail: {")
+    w.append("    int _propagate_err = (_did_mutate && PyErr_Occurred() != NULL);")
+    w.append("    if (!_propagate_err) PyErr_Clear();")
     for p in params:
         w.append(f"    Py_XDECREF(v_{p});")
     for lvar in sorted(emitter.locals_set):
         w.append(f"    Py_XDECREF(v_{lvar});")
     w.append("    Py_XDECREF(ret_obj);")
-    w.append("    return DEOPT_TYPE;")
+    w.append("    return _propagate_err ? EXEC_PYERR : DEOPT_TYPE;")
+    w.append("}")
     w.append("}\n")
     return "\n".join(w)
 
@@ -3715,6 +3817,77 @@ def generate_c_extension(
         for pt in ts.param_types.values()
     )
     simd_scan_headers = opt_simd_scan.SIMD_HEADERS if has_byte_scan else ""
+
+    # Emit helpers and Tiers 3, 2, 1 first so we can gate optional heavy C preambles
+    # (SIMD transcendental math helpers + <arm_neon.h>, spin-then-park pthread pool runtime)
+    # strictly on whether the generated body actually references them.
+    body_sections: list[str] = []
+
+    # Emit gate-free static inline C helpers for Tier 2/3
+    for hname in sorted(helper_names):
+        body_sections.append(_emit_inline_helper_c(active_helpers[hname]))
+
+    # Emit Tier 3 (Elided High-Confidence)
+    if t3 and t3.enabled:
+        body_sections.append(
+            _emit_tier3_wrapper_and_kernel(
+                fn_node,
+                t3,
+                helper_names,
+                plan.trust_elide_entry_gates,
+                facts.loop_depth,
+                parallel_reduction_var=facts.parallel_reduction_var,
+            )
+        )
+    else:
+        body_sections.append(
+            "static ExecStatus _tier3_entry(PyObject *const *args, Py_ssize_t nargs, PyObject **out_obj) { return DEOPT_TYPE; }\n"
+        )
+
+    # Emit Tier 2 (Gated Speculative)
+    if t2 and t2.enabled:
+        body_sections.append(
+            _emit_tier2_gated(
+                fn_node,
+                t2,
+                helper_names,
+                loop_depth=facts.loop_depth,
+                parallel_reduction_var=facts.parallel_reduction_var,
+            )
+        )
+    else:
+        body_sections.append(
+            "static ExecStatus _tier2_entry(PyObject *const *args, Py_ssize_t nargs, PyObject **out_obj) { return DEOPT_TYPE; }\n"
+        )
+
+    # Emit Tier 1 (Conservative Native, with Two-Phase Atomic Validate-Then-Mutate when eligible)
+    if t1 and t1.enabled:
+        if facts.atomic_inplace_target is not None:
+            body_sections.append(
+                _emit_tier1_atomic_inplace(
+                    fn_node, facts.atomic_inplace_target, sorted(helper_names)
+                )
+            )
+        else:
+            body_sections.append(_emit_tier1_conservative(fn_node, sorted(helper_names)))
+    else:
+        body_sections.append(
+            "static ExecStatus _tier1_entry(PyObject *const *args, Py_ssize_t nargs, PyObject **out_obj) { return DEOPT_TYPE; }\n"
+        )
+
+    body_code = "\n".join(body_sections)
+    needs_simd_math = (
+        "_blitzpy_fast_" in body_code
+        or "_blitzpy_vexp_" in body_code
+        or "_blitzpy_u64_to_f64" in body_code
+        or "_blitzpy_f64_to_u64" in body_code
+    )
+    needs_spin_pool = (
+        "_blitzpy_pool_run" in body_code
+        or "_blitzpy_detect_threads" in body_code
+        or "_blitzpy_cpu_pause" in body_code
+    )
+    simd_math_helpers = opt_simd_math.EMIT_C_HELPERS if needs_simd_math else ""
 
     sections: list[str] = []
     sections.append(f"""/* Auto-generated by blitzpy
@@ -3766,7 +3939,7 @@ typedef enum {{
     EXEC_PYERR = 6,
     DEOPT_NUMERIC = 7
 }} ExecStatus;
-{opt_simd_math.EMIT_C_HELPERS}
+{simd_math_helpers}
 
 static PyObject *_orig_py_fn = NULL;
 static _Atomic int _max_tier_clamp = 3;
@@ -3817,7 +3990,8 @@ static inline int _blitzpy_try_consume_cooldown(_Atomic int *cd) {{
 
 static PyObject *_ATTR_SOA_COLS = NULL;
 """)
-    sections.append(opt_parallel.emit_spin_pool_runtime())
+    if needs_spin_pool:
+        sections.append(opt_parallel.emit_spin_pool_runtime())
 
     # Interned Python unicode keys for Dict-as-Struct fast path
     for k in dict_keys:
@@ -3907,57 +4081,7 @@ static int _canary_values_match(PyObject *a, PyObject *b, double rtol) {
 }
 """)
 
-    # Emit gate-free static inline C helpers for Tier 2/3
-    for hname in sorted(helper_names):
-        sections.append(_emit_inline_helper_c(active_helpers[hname]))
-
-    # Emit Tier 3 (Elided High-Confidence)
-    if t3 and t3.enabled:
-        sections.append(
-            _emit_tier3_wrapper_and_kernel(
-                fn_node,
-                t3,
-                helper_names,
-                plan.trust_elide_entry_gates,
-                facts.loop_depth,
-                parallel_reduction_var=facts.parallel_reduction_var,
-            )
-        )
-    else:
-        sections.append(
-            "static ExecStatus _tier3_entry(PyObject *const *args, Py_ssize_t nargs, PyObject **out_obj) { return DEOPT_TYPE; }\n"
-        )
-
-    # Emit Tier 2 (Gated Speculative)
-    if t2 and t2.enabled:
-        sections.append(
-            _emit_tier2_gated(
-                fn_node,
-                t2,
-                helper_names,
-                loop_depth=facts.loop_depth,
-                parallel_reduction_var=facts.parallel_reduction_var,
-            )
-        )
-    else:
-        sections.append(
-            "static ExecStatus _tier2_entry(PyObject *const *args, Py_ssize_t nargs, PyObject **out_obj) { return DEOPT_TYPE; }\n"
-        )
-
-    # Emit Tier 1 (Conservative Native, with Two-Phase Atomic Validate-Then-Mutate when eligible)
-    if t1 and t1.enabled:
-        if facts.atomic_inplace_target is not None:
-            sections.append(
-                _emit_tier1_atomic_inplace(
-                    fn_node, facts.atomic_inplace_target, sorted(helper_names)
-                )
-            )
-        else:
-            sections.append(_emit_tier1_conservative(fn_node, sorted(helper_names)))
-    else:
-        sections.append(
-            "static ExecStatus _tier1_entry(PyObject *const *args, Py_ssize_t nargs, PyObject **out_obj) { return DEOPT_TYPE; }\n"
-        )
+    sections.append(body_code)
 
     # Emit Fastcall / METH_O Multi-Tier Dispatcher + Controls + Telemetry
     use_meth_o = len(facts.params) == 1
